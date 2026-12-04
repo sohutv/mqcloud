@@ -18,15 +18,14 @@
 
 	<properties>
 		<revision>5.4.0</revision>
-		<slf4j.version>1.7.5</slf4j.version>
+		<slf4j.version>1.7.30</slf4j.version>
 		<junit.version>4.13.1</junit.version>
-		<rocketmq.version>5.4.0-sohu-02</rocketmq.version>
+		<rocketmq.version>5.4.0-sohu-03</rocketmq.version>
 		<java.version>1.8</java.version>
 		<protostuff.version>1.5.0</protostuff.version>
-		<logback.version>1.2.13</logback.version>
+		<logback.version>1.4.14</logback.version>
 		<commons-codec.version>1.10</commons-codec.version>
 		<commons-lang3.version>3.4</commons-lang3.version>
-		<javax.servlet-api.version>3.1.0</javax.servlet-api.version>
 		<guava.version>32.0.1-jre</guava.version>
 		<github.global.server>github</github.global.server>
 		<jedis.version>3.3.0</jedis.version>
@@ -35,6 +34,10 @@
 		<flink.version>1.13.0</flink.version>
 		<sentinel.version>1.8.7</sentinel.version>
 		<flatten-maven-plugin.version>1.7.2</flatten-maven-plugin.version>
+		<mysql.connect.version>8.0.28</mysql.connect.version>
+		<freemarker.version>2.3.35</freemarker.version>
+		<spring.boot.version>3.2.6</spring.boot.version>
+		<mybatis-spring-boot-starter.version>3.0.4</mybatis-spring-boot-starter.version>
 	</properties>
 
 	<dependencyManagement>
@@ -89,12 +92,6 @@
 				<artifactId>commons-lang3</artifactId>
 				<version>${commons-lang3.version}</version>
 			</dependency>
-			<dependency>
-				<groupId>javax.servlet</groupId>
-				<artifactId>javax.servlet-api</artifactId>
-				<version>${javax.servlet-api.version}</version>
-				<scope>provided</scope>
-			</dependency>
 			<!-- 以下为mqcloud模块 -->
 			<dependency>
 				<groupId>com.sohu.tv</groupId>
@@ -142,6 +139,32 @@
 				<artifactId>jackson-core</artifactId>
 				<version>${jackson.version}</version>
 			</dependency>
+			<dependency>
+				<groupId>mysql</groupId>
+				<artifactId>mysql-connector-java</artifactId>
+				<version>${mysql.connect.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.mybatis.spring.boot</groupId>
+				<artifactId>mybatis-spring-boot-starter</artifactId>
+				<version>${mybatis-spring-boot-starter.version}</version>
+				<exclusions>
+					<exclusion>
+						<artifactId>HikariCP</artifactId>
+						<groupId>com.zaxxer</groupId>
+					</exclusion>
+				</exclusions>
+			</dependency>
+			<dependency>
+				<groupId>org.freemarker</groupId>
+				<artifactId>freemarker</artifactId>
+				<version>${freemarker.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.bouncycastle</groupId>
+				<artifactId>bcprov-jdk18on</artifactId>
+				<version>1.86</version>
+			</dependency>
 		</dependencies>
 	</dependencyManagement>
 
@@ -182,9 +205,14 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
+				<version>3.8.1</version>
 				<configuration>
 					<source>${java.version}</source>
 					<target>${java.version}</target>
+					<encoding>UTF-8</encoding>
+					<compilerArgs>
+						<arg>-parameters</arg>
+					</compilerArgs>
 				</configuration>
 			</plugin>
 			<!-- skip test -->

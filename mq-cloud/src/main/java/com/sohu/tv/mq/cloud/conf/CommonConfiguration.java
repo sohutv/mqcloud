@@ -41,7 +41,7 @@ import org.springframework.jmx.export.MBeanExporter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.client.RestTemplate;
 
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
@@ -299,9 +299,9 @@ public class CommonConfiguration {
         RestTemplate restTemplate =
                 restTemplateBuilder.requestFactory(() -> new OkHttp3ClientHttpRequestFactory(new OkHttpClient.Builder()
                         .connectionPool(new ConnectionPool())
-                        .connectTimeout(2000, TimeUnit.MILLISECONDS)
-                        .readTimeout(1000, TimeUnit.MILLISECONDS)
-                        .writeTimeout(1000, TimeUnit.MILLISECONDS).build())).build();
+                        .connectTimeout(10 * 1000, TimeUnit.MILLISECONDS)
+                        .readTimeout(30 * 1000, TimeUnit.MILLISECONDS)
+                        .writeTimeout(30 * 1000, TimeUnit.MILLISECONDS).build())).build();
         return restTemplate;
     }
 

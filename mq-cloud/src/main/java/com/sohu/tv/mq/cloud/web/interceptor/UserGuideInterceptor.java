@@ -1,20 +1,18 @@
 package com.sohu.tv.mq.cloud.web.interceptor;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-
+import com.sohu.tv.mq.cloud.common.service.LoginService;
+import com.sohu.tv.mq.cloud.common.util.WebUtil;
+import com.sohu.tv.mq.cloud.util.Result;
+import com.sohu.tv.mq.cloud.util.Status;
+import com.sohu.tv.mq.cloud.web.vo.UserInfo;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.validator.routines.EmailValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.handler.HandlerInterceptorAdapter;
-
-import com.sohu.tv.mq.cloud.common.service.LoginService;
-import com.sohu.tv.mq.cloud.util.Result;
-import com.sohu.tv.mq.cloud.util.Status;
-import com.sohu.tv.mq.cloud.common.util.WebUtil;
-import com.sohu.tv.mq.cloud.web.vo.UserInfo;
+import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
  * 用户引导拦截器
@@ -23,7 +21,7 @@ import com.sohu.tv.mq.cloud.web.vo.UserInfo;
  * @date 2018年7月13日
  */
 @Component
-public class UserGuideInterceptor extends HandlerInterceptorAdapter {
+public class UserGuideInterceptor implements HandlerInterceptor {
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
     

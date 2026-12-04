@@ -4,7 +4,7 @@ import com.sohu.tv.mq.cloud.util.MQCloudConfigHelper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 public class AutoOperateTest {
     @Autowired

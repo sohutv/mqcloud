@@ -11,7 +11,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 错误统一处理
@@ -32,7 +32,7 @@ public class MQErrorController implements ErrorController {
     @ResponseStatus(value = HttpStatus.NOT_FOUND)
     public Result<?> handleError(HttpServletRequest req) {
         logger.warn("404 ip:{} url:{} refer:{}", WebUtil.getIp(req), WebUtil.getUrl(req),
-                req.getAttribute("javax.servlet.error.request_uri"));
+                req.getAttribute("jakarta.servlet.error.request_uri"));
         return Result.getResult(Status.NOT_FOUND_ERROR);
     }
 

@@ -1,5 +1,6 @@
 package com.sohu.tv.mq.cloud.processor;
 
+import jakarta.servlet.ServletRequest;
 import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.PropertyValue;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,7 +10,6 @@ import org.springframework.web.servlet.mvc.method.annotation.ExtendedServletRequ
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.ServletModelAttributeMethodProcessor;
 
-import javax.servlet.ServletRequest;
 import java.util.Iterator;
 
 /**
@@ -32,7 +32,7 @@ public class EmptyStringModelAttributeMethodProcessor extends ServletModelAttrib
     protected void bindRequestParameters(WebDataBinder binder, NativeWebRequest request) {
         EmptyStringRequestDataBinder emptyStringRequestDataBinder = new EmptyStringRequestDataBinder(
                 binder.getTarget(), binder.getObjectName());
-        requestMappingHandlerAdapter.getWebBindingInitializer().initBinder(emptyStringRequestDataBinder, request);
+        requestMappingHandlerAdapter.getWebBindingInitializer().initBinder(emptyStringRequestDataBinder);
         emptyStringRequestDataBinder.bind(request.getNativeRequest(ServletRequest.class));
     }
     /**
