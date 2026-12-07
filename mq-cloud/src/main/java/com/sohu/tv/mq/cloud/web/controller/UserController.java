@@ -20,8 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
-import javax.validation.Valid;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -375,6 +375,12 @@ public class UserController extends ViewController {
             Topic topic = topicResult.getResult();
             setResult(map, "isLmqParentTopic", topic.isLiteParentTopic());
             setResult(map, "tid", tid);
+            boolean canSendMessage = userInfo.getUser().isAdmin();
+            if (!canSendMessage) {
+                Result<UserProducer> producerResult = userProducerService.findUserProducer(userInfo.getUser().getId(), tid);
+                canSendMessage = producerResult.isOK() && producerResult.getResult() != null;
+            }
+            setResult(map, "canSendMessage", canSendMessage);
         }
         return view();
     }

@@ -22,8 +22,13 @@
                     </li>
                     </#if>
                     <li class="nav-item">
-                        <a class="nav-link" data-toggle="tab" href="#myTab" role="tab" id="msg" data-url="${request.contextPath}/topic/message/index?tid=${tid}<#if RequestParameters.liteTopic??>&liteTopic=${RequestParameters.liteTopic}</#if>">消息</a>
+                        <a class="nav-link" data-toggle="tab" href="#myTab" role="tab" id="msg" data-url="${request.contextPath}/topic/message/index?tid=${tid}<#if RequestParameters.liteTopic??>&liteTopic=${RequestParameters.liteTopic}</#if>">消息查询</a>
                     </li>
+                    <#if canSendMessage?? && canSendMessage>
+                    <li class="nav-item">
+                        <a class="nav-link" data-toggle="tab" href="#myTab" role="tab" id="sendMessage" data-url="${request.contextPath}/topic/message/send/index?tid=${tid}">消息发送</a>
+                    </li>
+                    </#if>
                 </ul>
             </div>
             <div class="card-body">
@@ -49,7 +54,7 @@
             }
             clipboard = new ClipboardJS('.copied');
             clipboard.on('success', function (e) {
-                toastr.success(e.text + "复制成功");
+                toastr.success("复制成功");
             });
         });
     }
@@ -59,9 +64,12 @@
             tab = "topology";
         }
         showTab(tab);
-        $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
-            showTab(e.target.id);
-        })
+        $('a[data-toggle="tab"]').on('click', function () {
+            var url = new URL(window.location.href);
+            url.searchParams.set("tab", this.id);
+            window.location.href = url.toString();
+            return false;
+        });
     });
 </script>
 </#if>

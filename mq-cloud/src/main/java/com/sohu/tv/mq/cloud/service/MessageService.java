@@ -7,13 +7,16 @@ import com.sohu.tv.mq.cloud.common.mq.SohuMQAdmin;
 import com.sohu.tv.mq.cloud.mq.DefaultCallback;
 import com.sohu.tv.mq.cloud.mq.MQAdminCallback;
 import com.sohu.tv.mq.cloud.mq.MQAdminTemplate;
-import com.sohu.tv.mq.cloud.util.*;
-import com.sohu.tv.mq.cloud.util.MQCloudConfigHelper.MQCloudConfigEvent;
+import com.sohu.tv.mq.cloud.util.MQCloudConfigHelper;
+import com.sohu.tv.mq.cloud.util.MessageDelayLevel;
+import com.sohu.tv.mq.cloud.util.Result;
+import com.sohu.tv.mq.cloud.util.Status;
 import com.sohu.tv.mq.cloud.web.controller.param.MessageParam;
 import com.sohu.tv.mq.cloud.web.controller.param.PaginationParam;
+import com.sohu.tv.mq.cloud.web.vo.SendMessageResultVO;
 import com.sohu.tv.mq.cloud.web.vo.TraceViewVO;
 import com.sohu.tv.mq.cloud.web.vo.TraceViewVO.RequestViewVO;
-import com.sohu.tv.mq.serializable.DefaultMessageSerializer;
+import com.sohu.tv.mq.cloud.web.vo.UserInfo;
 import com.sohu.tv.mq.serializable.MessageSerializer;
 import com.sohu.tv.mq.serializable.MessageSerializerEnum;
 import com.sohu.tv.mq.util.CommonUtil;
@@ -54,7 +57,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -91,15 +93,11 @@ public class MessageService {
     @Autowired
     private ConsumerService consumerService;
 
-    private volatile MessageTypeClassLoader messageTypeClassLoader;
-
     @Autowired
     private ClusterService clusterService;
 
     @Autowired
     private MQCloudConfigHelper mqCloudConfigHelper;
-
-    private MessageSerializer<Object> messageSerializer = new DefaultMessageSerializer<Object>();
 
     @Autowired
     private TopicService topicService;
@@ -109,6 +107,12 @@ public class MessageService {
 
     @Autowired
     private BrokerService brokerService;
+
+    @Autowired
+    private ProtostuffMessageDecodeService protostuffMessageDecodeService;
+
+    @Autowired
+    private UserProducerService userProducerService;
 
     public Result<List<DecodedMessage>> queryMessageByKey(Cluster cluster, String topic, String key, long begin,
                                                           long end) {
@@ -176,10 +180,7 @@ public class MessageService {
      * @return
      */
     public Result<DecodedMessage> queryMessage(Cluster cluster, String topic, String msgId) {
-        Result<?> messageExtResult = viewMessageByUniqKey(cluster, topic, msgId);
-        if(messageExtResult.isNotOK()){
-            messageExtResult = viewMessage(cluster, topic, msgId);
-        }
+        Result<?> messageExtResult = viewMessageCompatible(cluster, topic, msgId);
         if (messageExtResult.isNotOK()) {
             return (Result<DecodedMessage>) messageExtResult;
         }
@@ -188,11 +189,6 @@ public class MessageService {
         if (bytes == null || bytes.length == 0) {
             logger.warn("MessageExt={}, MessageBody is null", messageExt);
             return Result.getResult(Status.NO_RESULT);
-        }
-        // 特定类型使用自定义的classloader
-        if (mqCloudConfigHelper.getClassList() != null &&
-                mqCloudConfigHelper.getClassList().contains(topic)) {
-            Thread.currentThread().setContextClassLoader(messageTypeClassLoader);
         }
         // 获取broker集群信息
         ClusterInfo clusterInfo = examineBrokerClusterInfo(cluster).getResult();
@@ -227,11 +223,6 @@ public class MessageService {
                 } else {
                     messageQueryCondition.getMqOffsetList().addAll(mqOffsetList);
                 }
-            }
-            // 特定类型使用自定义的classloader
-            if (mqCloudConfigHelper.getClassList() != null &&
-                    mqCloudConfigHelper.getClassList().contains(messageQueryCondition.getTopic())) {
-                Thread.currentThread().setContextClassLoader(messageTypeClassLoader);
             }
             messageList = new ArrayList<DecodedMessage>();
             for (MQOffset mqOffset : messageQueryCondition.getMqOffsetList()) {
@@ -373,11 +364,6 @@ public class MessageService {
         if (messageExtList == null || messageExtList.size() == 0) {
             return null;
         }
-        // 特定类型使用自定义的classloader
-        if (mqCloudConfigHelper.getClassList() != null &&
-                mqCloudConfigHelper.getClassList().contains(topic)) {
-            Thread.currentThread().setContextClassLoader(messageTypeClassLoader);
-        }
         List<DecodedMessage> messageList = new ArrayList<DecodedMessage>();
         for (MessageExt msg : messageExtList) {
             byte[] bytes = msg.getBody();
@@ -435,7 +421,7 @@ public class MessageService {
         msg.setBody(null);
         Object decodedBody = bytes;
         try {
-            decodedBody = messageSerializer.deserialize(bytes);
+            decodedBody = protostuffMessageDecodeService.decode(bytes, topic);
             // 兼容rocketmq原生客户端未序列化消息
             if (decodedBody == null) {
                 decodedBody = bytes;
@@ -447,7 +433,11 @@ public class MessageService {
             decodedBody = bytes;
         }
         // 将主体消息转换为String
-        if (decodedBody instanceof byte[]) {
+        if (mqCloudConfigHelper.isBase64Message(topic)) {
+            m.setMessageBodyType(MessageBodyType.BYTE_ARRAY);
+            String msgString = Base64.getEncoder().encodeToString(bytes);
+            m.setDecodedBody(msgString);
+        } else if (decodedBody instanceof byte[]) {
             m.setMessageBodyType(MessageBodyType.BYTE_ARRAY);
             if (CommonUtil.isTraceTopic(msg.getTopic())) {
                 List<TraceContext> traceContextList = TraceDataEncoder
@@ -774,18 +764,16 @@ public class MessageService {
         }
 
         // 检查定时消息
-        if (mp.getMsgId() != null) {
-            Result<MessageExt> messageExtResult = viewMessage(cluster, mp.getTopic(), mp.getMsgId());
-            MessageExt messageExt = messageExtResult.getResult();
-            if (messageExt != null) {
-                mp.setQueueId(messageExt.getQueueId());
-                mp.setOffset(messageExt.getQueueOffset());
-                InetSocketAddress inetSocketAddress = (InetSocketAddress) messageExt.getStoreHost();
-                mp.setStoreHost(inetSocketAddress.getAddress().getHostAddress() + ":" + inetSocketAddress.getPort());
-            } else {
-                setException(mt, messageExtResult.getException());
-                return mt;
-            }
+        Result<MessageExt> messageExtResult = viewMessage(cluster, mp.getTopic(), mp.getMsgId());
+        MessageExt messageExt = messageExtResult.getResult();
+        if (messageExt != null) {
+            mp.setQueueId(messageExt.getQueueId());
+            mp.setOffset(messageExt.getQueueOffset());
+            InetSocketAddress inetSocketAddress = (InetSocketAddress) messageExt.getStoreHost();
+            mp.setStoreHost(inetSocketAddress.getAddress().getHostAddress() + ":" + inetSocketAddress.getPort());
+        } else {
+            setException(mt, messageExtResult.getException());
+            return mt;
         }
 
         ClusterInfo ci = examineBrokerClusterInfo(cluster).getResult();
@@ -811,7 +799,8 @@ public class MessageService {
                     while (it.hasNext()) {
                         Entry<String, SubscriptionData> next = it.next();
                         if (next.getKey().equals(mp.getTopic())) {
-                            if (next.getValue().getTagsSet().contains("*")
+                            if (next.getValue().getTagsSet().contains(messageExt.getTags())
+                                    || next.getValue().getTagsSet().contains("*")
                                     || next.getValue().getTagsSet().isEmpty()) {
                             } else {
                                 mt.setTrackType(TrackType.CONSUMED_BUT_FILTERED);
@@ -1256,43 +1245,17 @@ public class MessageService {
         return false;
     }
 
-    /**
-     * 配置改变
-     */
-    @EventListener
-    public void configChange(MQCloudConfigEvent mqCloudConfigEvent) {
-        if (mqCloudConfigHelper.getMessageTypeLocation() == null) {
-            return;
-        }
-        if (messageTypeClassLoader == null) {
-            initMessageTypeClassLoader(false);
-            return;
-        }
-        if (mqCloudConfigHelper.getMessageTypeLocation().equals(messageTypeClassLoader.getMessageTypeLocation())) {
-            return;
-        }
-        logger.info("messageTypeLocation changed from {} to {}", messageTypeClassLoader.getMessageTypeLocation(),
-                mqCloudConfigHelper.getMessageTypeLocation());
-        initMessageTypeClassLoader(true);
+    public Result<MessageExt> viewMessageCompatible(int cid, String topic, String msgId) {
+        Cluster cluster = clusterService.getMQClusterById(cid);
+        return viewMessageCompatible(cluster, topic, msgId);
     }
-    
-    private void initMessageTypeClassLoader(boolean clearCache) {
-        MessageTypeClassLoader tmp = messageTypeClassLoader;
-        boolean initOK = true;
-        try {
-            messageTypeClassLoader = new MessageTypeClassLoader(mqCloudConfigHelper.getMessageTypeLocation());
-        } catch (Exception e) {
-            logger.error("init {}", mqCloudConfigHelper.getMessageTypeLocation(), e);
-            initOK = false;
+
+    public Result<MessageExt> viewMessageCompatible(Cluster cluster, String topic, String msgId) {
+        Result<MessageExt> result = viewMessageByUniqKey(cluster, topic, msgId);
+        if (result.isOK()) {
+            return result;
         }
-        if (initOK && clearCache) {
-            for (String className : tmp.getClassNameUrlMap().keySet()) {
-                Object result = MQCloudIdStrategy.removeSchema(className);
-                if (result != null) {
-                    logger.info("clear class cache {}", className);
-                }
-            }
-        }
+        return viewMessage(cluster, topic, msgId);
     }
 
     public Result<MessageExt> viewMessage(Cluster cluster, String topic, String msgId) {
@@ -1362,7 +1325,84 @@ public class MessageService {
         });
     }
 
-    public MessageTypeClassLoader getMessageTypeClassLoader() {
-        return messageTypeClassLoader;
+    /**
+     * 发送一条消息。权限和消息大小均在服务端校验，避免绕过页面限制。
+     */
+    public Result<?> send(UserInfo userInfo, long tid, String body, long deliveryTimestamp) {
+        if (userInfo == null || userInfo.getUser() == null || tid < 1 || StringUtils.isBlank(body)) {
+            return Result.getResult(Status.PARAM_ERROR);
+        }
+        Result<Topic> topicResult = topicService.queryTopic(tid);
+        if (topicResult.isNotOK()) {
+            return Result.getWebResult(topicResult);
+        }
+        Topic topic = topicResult.getResult();
+        // 管理员可以发送所有 Topic；普通用户必须是该 Topic 的生产者。
+        if (!userInfo.getUser().isAdmin()) {
+            Result<UserProducer> producerResult = userProducerService.findUserProducer(userInfo.getUser().getId(), tid);
+            if (producerResult.isNotOK()) {
+                return Result.getWebResult(producerResult);
+            }
+            if (producerResult.getResult() == null) {
+                return Result.getResult(Status.PERMISSION_DENIED_ERROR);
+            }
+        }
+        byte[] bodyBytes = null;
+        try {
+            MessageSerializer messageSerializer = MessageSerializerEnum.getMessageSerializerByType(topic.getSerializer());
+            bodyBytes = messageSerializer.serialize(body);
+            if (bodyBytes == null) {
+                return Result.getResult(Status.PARAM_ERROR).setMessage("消息序列化失败");
+            }
+        } catch (Exception e) {
+            logger.error("serialize send message error, topic:{}", topic.getName(), e);
+            return Result.getDBErrorResult(e);
+        }
+
+        Cluster cluster = clusterService.getMQClusterById(topic.getClusterId());
+        long start = System.currentTimeMillis();
+        byte[] finalBodyBytes = bodyBytes;
+        Result<SendMessageResultVO> result = mqAdminTemplate.execute(new MQAdminCallback<Result<SendMessageResultVO>>() {
+            @Override
+            public Result<SendMessageResultVO> callback(MQAdminExt mqAdmin) throws Exception {
+                SohuMQAdmin sohuMQAdmin = (SohuMQAdmin) mqAdmin;
+                Message message = new Message(topic.getName(), finalBodyBytes);
+                if (deliveryTimestamp > 0) {
+                    message.setDeliverTimeMs(deliveryTimestamp);
+                }
+                SendResult sendResult = sohuMQAdmin.sendMessage(message);
+                SendMessageResultVO vo = new SendMessageResultVO();
+                vo.setMsgId(sendResult.getMsgId());
+                if (sendResult.getMessageQueue() != null) {
+                    vo.setBrokerName(sendResult.getMessageQueue().getBrokerName());
+                    vo.setQueueId(sendResult.getMessageQueue().getQueueId());
+                }
+                vo.setQueueOffset(sendResult.getQueueOffset());
+                return Result.getResult(vo);
+            }
+
+            @Override
+            public Result<SendMessageResultVO> exception(Exception e) {
+                return Result.getDBErrorResult(e);
+            }
+
+            @Override
+            public Cluster mqCluster() {
+                return cluster;
+            }
+        });
+        long cost = System.currentTimeMillis() - start;
+        if (result == null) {
+            result = Result.getResult(Status.DB_ERROR).setMessage("发送消息失败");
+        }
+        if (result.isOK()) {
+            SendMessageResultVO vo = result.getResult();
+            logger.info("send message success, user:{}, topic:{}, msgId:{}, cost:{}ms",
+                    userInfo.getUser().getEmailName(), topic.getName(), vo.getMsgId(), cost);
+        } else {
+            logger.warn("send message failed, user:{}, topic:{}, cost:{}ms, result:{}",
+                    userInfo.getUser().getEmailName(), topic.getName(), cost, result);
+        }
+        return Result.getWebResult(result);
     }
 }

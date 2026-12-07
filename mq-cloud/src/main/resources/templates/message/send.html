@@ -1,0 +1,272 @@
+        <div class="card">
+            <div class="card-header" style="padding-left: 0.5rem">
+                <div id="sendMessagePage" data-tid="${tid?c}" class="row">
+                    <div class="col-6">
+                        <label data-toggle="tooltip" title="若消息本身包含换行，请输入分隔符并单独占一行进行分隔。">
+                            分割符：
+                        </label>
+                        <input id="msgSpliter" class="form-control input-group-sm" placeholder="消息包含换行时才需要输入分隔符" />
+                    </div>
+                    <div class="col-4">
+                        <label for="deliveryTimestampPicker"> 投递时间: </label>
+                        <div class="input-group" id="deliveryTimestampPicker" data-target-input="nearest">
+                            <input type="text" id="deliveryTimestampPickerInput"
+                                   class="form-control datetimepicker-input" data-target="#deliveryTimestampPicker"
+                                   placeholder="默认立即投递"/>
+                            <div class="input-group-append" data-target="#deliveryTimestampPicker"
+                                 data-toggle="datetimepicker">
+                                <div class="input-group-text"><i class="far fa-clock"></i></div>
+                            </div>
+                            <button type="button" id="parseSendMessagesBtn" data-toggle="tooltip" title="解析消息"
+                                    class="btn btn-default btn-outline-secondary ml-1" onclick="parseSendMessages()">
+                                <i class="fas fa-magnifying-glass"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                   <textarea id="sendMessageSource" class="form-control" rows="10" placeholder='1. 默认每行一条消息，例如：
+消息1
+消息2
+2. 消息包含换行时，用分隔符（如 ----）单独占一行：
+消息1（可换行）
+----
+消息2（可换行）
+'></textarea>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">
+                <label>消息列表 <span class="ml-2 text-muted text-xs">状态: </span><span id="sendMessageTip" class="text-muted text-xs">等待解析消息</span></label>
+                <button type="button" id="sendMessagesBtn" data-toggle="tooltip" title="发送消息" class="float-right ml-1 btn btn-default btn-outline-secondary" onclick="sendMessages()" disabled="disabled">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+            <div class="card-body table-responsive p-0">
+                <table class="table table-sm table-striped text-sm" style="word-break:break-all; word-wrap:break-all;">
+                    <colgroup>
+                        <col width="60px">
+                        <col>
+                        <col width="100px">
+                        <col width="100px">
+                        <col width="200px">
+                        <col width="60px">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>序号</th>
+                            <th>消息</th>
+                            <th>大小:bytes</th>
+                            <th>状态</th>
+                            <th>发送结果</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sendMessagesResult">
+                        <tr><td colspan=6 align="center">暂无数据</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+<script type="text/javascript">
+    (function () {
+        var dayTimerOption = {
+            format: 'YYYY-MM-DD HH:mm:ss',
+            minDate: moment({h:0, m:0, s:0, ms:0}),
+            maxDate: moment('${.now?string("yyyy-MM-dd HH:mm:ss")}').add(73, 'hours'),
+            icons: { time: 'far fa-clock' },
+            focusOnShow: false
+        }
+        $("#deliveryTimestampPicker").datetimepicker(dayTimerOption);
+
+        var messages = [];
+        var sending = false;
+
+        window.viewMessage = function(msgId) {
+            if (!msgId) return;
+            window.open('${request.contextPath}/user/topic/${tid?c}/detail?tab=msg&queryType=msgId&unqId=' + msgId, '_blank');
+        }
+
+        function escapeHtml(text) {
+            return $('<div>').text(text).html();
+        }
+
+        function byteLength(text) {
+            return new Blob([text]).size;
+        }
+
+        function setSendButton(icon, title) {
+            $('#sendMessagesBtn').html('<i class="fas ' + icon + '"></i>')
+                .attr('title', title);
+        }
+
+        function renderMessages() {
+            if (!messages.length) {
+                $('#sendMessagesResult').html('<tr><td colspan="6" align="center">暂无数据</td></tr>');
+                $('#sendMessagesBtn').prop('disabled', true);
+                return;
+            }
+            var html = '';
+            $.each(messages, function (index, item) {
+                var result = item.result || {};
+                var resultText = escapeHtml(item.error || '');
+                if (item.status === 'success') {
+                    resultText = 'msgId: ' + escapeHtml(result.msgId || '') + '<br>Broker: ' + escapeHtml(result.brokerName || '')
+                        + ', Queue: ' + result.queueId + ', Offset: ' + result.queueOffset;
+                }
+                var statusText = item.status === 'success' ? '成功' : (item.status === 'failed' ? '失败' : (item.status === 'sending' ? '发送中' : '待发送'));
+                html += '<tr><td>' + (index + 1) + '</td><td><pre style="white-space:pre-wrap;margin:0;padding:0;">' + escapeHtml(item.body)
+                    + '</pre></td><td>' + item.bytes + '</td><td>' + statusText + '</td><td>' + resultText + '</td><td>';
+                if (item.status !== 'success' && item.status !== 'sending' && !sending) {
+                    html += '<button type="button" class="btn btn-xs btn-outline-danger" onclick="deleteSendMessage(' + index + ')"><i class="fas fa-trash-alt"></i></button>';
+                } else if (item.status == 'success') {
+                    html += '<button type="button" class="btn btn-xs btn-outline-secondary" onclick="viewMessage(\'' + result.msgId + '\')"><i class="fas fa-eye"></i></button>';
+                }
+                html += '</td></tr>';
+            });
+            $('#sendMessagesResult').html(html);
+            var hasPending = false;
+            for (var i = 0; i < messages.length; i++) {
+                if (messages[i].status === 'pending' || messages[i].status === 'failed') {
+                    hasPending = true;
+                    break;
+                }
+            }
+            $('#sendMessagesBtn').prop('disabled', sending || !hasPending);
+        }
+
+        window.parseSendMessages = function () {
+            if (sending) return;
+            var source = $('#sendMessageSource').val();
+            if (!source) {
+                alert('消息内容不能为空');
+                return;
+            }
+            var separator = $.trim($('#msgSpliter').val());
+            var parts;
+            if (separator) {
+                var lines = source.split(/\r?\n/);
+                var messageParts = [];
+                var currentPart = [];
+                for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+                    if ($.trim(lines[lineIndex]) === separator) {
+                        if (!currentPart.length) {
+                            alert('解析失败：第 ' + (messageParts.length + 1) + ' 条消息为空');
+                            return;
+                        }
+                        messageParts.push(currentPart.join('\n'));
+                        currentPart = [];
+                    } else {
+                        currentPart.push(lines[lineIndex]);
+                    }
+                }
+                if (!currentPart.length) {
+                    alert('解析失败：第 ' + (messageParts.length + 1) + ' 条消息为空');
+                    return;
+                }
+                messageParts.push(currentPart.join('\n'));
+                parts = messageParts;
+            } else {
+                // 未填写分隔符时，每一行作为一条消息。
+                parts = $.trim(source).split(/\r?\n/);
+            }
+            var parsed = [];
+            for (var i = 0; i < parts.length; i++) {
+                var body = parts[i].trim();
+                if (!body) {
+                    alert('解析失败：第 ' + (i + 1) + ' 条消息为空');
+                    return;
+                }
+                var bytes = byteLength(body);
+                if (bytes > 4 * 1024 * 1024) {
+                    alert('解析失败：第 ' + (i + 1) + ' 条消息超过4MB');
+                    return;
+                }
+                parsed.push({body: body, bytes: bytes, status: 'pending', result: null, error: null});
+            }
+            messages = parsed;
+            $('#sendMessageTip').text('已解析 ' + messages.length + ' 条消息');
+            renderMessages();
+        };
+
+        window.deleteSendMessage = function (index) {
+            if (sending || !messages[index] || messages[index].status === 'success') return;
+            messages.splice(index, 1);
+            renderMessages();
+        };
+
+        function sendOne(index) {
+            if (index >= messages.length) {
+                sending = false;
+                setSendButton('fa-check', '发送完成');
+                $('#sendMessagesBtn').prop('disabled', true);
+                var successCount = 0;
+                for (var i = 0; i < messages.length; i++) {
+                    if (messages[i].status === 'success') {
+                        successCount++;
+                    }
+                }
+                $('#sendMessageTip').text('发送完成，成功发送 ' + successCount + ' 条');
+                renderMessages();
+                return;
+            }
+            var item = messages[index];
+            if (item.status === 'success') {
+                sendOne(index + 1);
+                return;
+            }
+            item.status = 'sending';
+            renderMessages();
+            disable('sendMessagesBtn');
+            $.post('${request.contextPath}/topic/message/send', {
+                    tid: $('#sendMessagePage').data('tid'),
+                    message: item.body,
+                    deliveryTime: $("#deliveryTimestampPickerInput").val()
+                }, function (data) {
+                if (data && data.status == 200 && data.result) {
+                    item.status = 'success';
+                    item.result = data.result;
+                    sendOne(index + 1);
+                } else {
+                    item.status = 'failed';
+                    item.error = (data && (data.message || data.errorMessage)) || '发送失败';
+                    sending = false;
+                    setSendButton('fa-play', '继续发送');
+                    $('#sendMessageTip').text('第 ' + (index + 1) + ' 条发送失败，可继续发送');
+                    toastr.error('第 ' + (index + 1) + ' 条消息发送失败：' + item.error);
+                    renderMessages();
+                }
+            }, 'json').fail(function () {
+                    item.status = 'failed';
+                    item.error = '网络或服务异常';
+                    sending = false;
+                    setSendButton('fa-play', '继续发送');
+                    $('#sendMessageTip').text('第 ' + (index + 1) + ' 条发送失败，可继续发送');
+                    toastr.error('第 ' + (index + 1) + ' 条消息发送失败：网络或服务异常');
+                    renderMessages();
+                });
+        }
+
+        window.sendMessages = function () {
+            $('#sendMessageSource').prop('disabled', true);
+            $('#msgSpliter').prop('disabled', true);
+            $('#parseSendMessagesBtn').prop('disabled', true);
+            $("#deliveryTimestampPickerInput").prop('disabled', true);
+            if (sending) return;
+            var index = -1;
+            for (var i = 0; i < messages.length; i++) {
+                if (messages[i].status === 'failed' || messages[i].status === 'pending') {
+                    index = i;
+                    break;
+                }
+            }
+            if (index < 0) return;
+            sending = true;
+            setSendButton('fa-spinner fa-spin', '发送中');
+            disable('sendMessagesBtn');
+            $('#sendMessageTip').text('正在发送');
+            sendOne(index);
+        };
+    })();
+</script>
