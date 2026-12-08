@@ -26,12 +26,22 @@ public class HttpConsumerConfig {
 
     private boolean pop;
 
+    private boolean watchEnabled;
+
     public boolean isPop() {
         return pop;
     }
 
     public void setPop(boolean pop) {
         this.pop = pop;
+    }
+
+    public boolean isWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
     }
 
     public MessageModel getMessageModel() {
@@ -112,6 +122,7 @@ public class HttpConsumerConfig {
                 "maxPullSize=" + maxPullSize +
                 ", consumerPullTimeoutMillis=" + consumerPullTimeoutMillis +
                 ", consumeTimeoutInMillis=" + consumeTimeoutInMillis +
+                ", watchEnabled=" + watchEnabled +
                 '}';
     }
 }

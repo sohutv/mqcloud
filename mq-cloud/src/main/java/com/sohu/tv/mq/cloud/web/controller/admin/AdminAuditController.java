@@ -12,7 +12,7 @@ import com.sohu.tv.mq.cloud.util.Status;
 import com.sohu.tv.mq.cloud.web.controller.param.PaginationParam;
 import com.sohu.tv.mq.cloud.web.vo.*;
 import com.sohu.tv.mq.util.CommonUtil;
-import org.apache.commons.collections.CollectionUtils;
+import com.sohu.tv.mq.util.MQProtocol;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.remoting.protocol.body.Connection;
@@ -20,12 +20,13 @@ import org.apache.rocketmq.remoting.protocol.body.ProducerConnection;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
+import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
-import javax.validation.Valid;
+import jakarta.validation.Valid;
 import java.text.ParseException;
 import java.util.*;
 import java.util.concurrent.RejectedExecutionException;
@@ -703,6 +704,7 @@ public class AdminAuditController extends AdminViewController {
                 AuditConsumerConfig auditConsumerConfig = new AuditConsumerConfig();
                 auditConsumerConfig.setPermitsPerSecond(consumerConfig.getPermitsPerSecond());
                 auditConsumerConfig.setEnableRateLimit(true);
+                auditConsumerConfig.setWatchEnabled(true);
                 httpConsumerConfig(userInfo, consumer, auditConsumerConfig);
             } catch (Exception e) {
                 logger.error("httpConsumerConfig error:{} config:{}", consumer, consumerConfig, e);
@@ -1361,7 +1363,7 @@ public class AdminAuditController extends AdminViewController {
             return listResult;
         }
         // 未全部重发成功不可审核
-        if (CollectionUtils.isNotEmpty(listResult.getResult())) {
+        if (!CollectionUtils.isEmpty(listResult.getResult())) {
             return Result.getResult(Status.AUDIT_MESSAGE_CANNOT_AUTID_WHEN_NOT_SEND_OK);
         }
         Result<User> userResult = userService.query(audit.getUid());
@@ -1473,7 +1475,7 @@ public class AdminAuditController extends AdminViewController {
         }
         topic.setTraceEnabled(auditTopicTrace.getTraceEnabled());
         // 更新topic
-        Result<?> updateResult = topicService.updateTopicTrace(audit, topic, traceClusterId);
+        Result<?> updateResult = topicService.updateTopicTrace(audit, topic, traceClusterId, userInfo);
         if (updateResult.isNotOK()) {
             return updateResult;
         }
@@ -1829,7 +1831,8 @@ public class AdminAuditController extends AdminViewController {
             return Result.getResult(Status.BROKER_UPDATING);
         }
         try {
-            messageExportService.exportAsync(audit.getId(), messageExport.getTopic(), messageExport.getStart(), messageExport.getEnd(), exportResult -> {
+            messageExportService.exportAsync(audit.getId(), messageExport.getTopic(), messageExport.getStart(),
+                    messageExport.getEnd(), messageExport.isBytesDecode(), exportResult -> {
                 if (exportResult.isNotOK()) {
                     logger.error("export message error, aid:{}, messageExport:{}", audit.getId(), messageExport);
                     return;
@@ -1924,6 +1927,9 @@ public class AdminAuditController extends AdminViewController {
             }
         }
         consumerConfigParam.setLimitRate(consumerConfig.getPermitsPerSecond());
+        if (consumerConfig.getWatchEnabled() != null) {
+            consumerConfigParam.setWatchEnabled(consumerConfig.getWatchEnabled() ? 1 : 0);
+        }
         return mqProxyService.consumerConfig(userInfo, consumerConfigParam);
     }
 
@@ -1962,6 +1968,9 @@ public class AdminAuditController extends AdminViewController {
         consumerConfigParam.setMaxPullSize(auditHttpConsumerConfig.getPullSize());
         consumerConfigParam.setConsumeTimeoutInMillis(auditHttpConsumerConfig.getConsumeTimeout());
         consumerConfigParam.setPullTimeoutInMillis(auditHttpConsumerConfig.getPullTimeout());
+        if (auditHttpConsumerConfig.getWatchEnabled() != null) {
+            consumerConfigParam.setWatchEnabled(auditHttpConsumerConfig.getWatchEnabled() ? 1 : 0);
+        }
         Result<?> updateResult = mqProxyService.consumerConfig(userInfo, consumerConfigParam);
         if (updateResult.isNotOK()) {
             return Result.getWebResult(updateResult);

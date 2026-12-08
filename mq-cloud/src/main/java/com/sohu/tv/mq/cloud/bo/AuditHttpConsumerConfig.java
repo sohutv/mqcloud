@@ -17,6 +17,8 @@ public class AuditHttpConsumerConfig {
     private Long pullTimeout;
     // 消费超时时间，单位毫秒
     private Long consumeTimeout;
+    // 是否启用watch
+    private Boolean watchEnabled;
 
     public long getAid() {
         return aid;
@@ -58,6 +60,14 @@ public class AuditHttpConsumerConfig {
         this.consumeTimeout = consumeTimeout;
     }
 
+    public Boolean getWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(Boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
+    }
+
     @Override
     public String toString() {
         return "AuditHttpConsumerConfig{" +
@@ -66,6 +76,7 @@ public class AuditHttpConsumerConfig {
                 ", pullSize=" + pullSize +
                 ", pullTimeout=" + pullTimeout +
                 ", consumeTimeout=" + consumeTimeout +
+                ", watchEnabled=" + watchEnabled +
                 '}';
     }
 }

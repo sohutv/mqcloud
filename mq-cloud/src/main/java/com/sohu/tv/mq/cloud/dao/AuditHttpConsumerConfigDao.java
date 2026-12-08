@@ -19,10 +19,12 @@ public interface AuditHttpConsumerConfigDao {
             + "<if test=\"cfg.pullSize != null\">,pull_size</if>"
             + "<if test=\"cfg.pullTimeout != null\">,pull_timeout</if>"
             + "<if test=\"cfg.consumeTimeout != null\">,consume_timeout</if>"
+            + "<if test=\"cfg.watchEnabled != null\">,watch_enabled</if>"
             + ") values(#{cfg.aid}, #{cfg.consumerId}"
             + "<if test=\"cfg.pullSize != null\">,#{cfg.pullSize}</if>"
             + "<if test=\"cfg.pullTimeout != null\">,#{cfg.pullTimeout}</if>"
             + "<if test=\"cfg.consumeTimeout != null\">,#{cfg.consumeTimeout}</if>"
+            + "<if test=\"cfg.watchEnabled != null\">,#{cfg.watchEnabled}</if>"
             + ")</script>")
     public Integer insert(@Param("cfg") AuditHttpConsumerConfig auditHttpConsumerConfig);
 

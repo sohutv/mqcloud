@@ -13,6 +13,7 @@ public class HttpConsumerConfigParam {
     private Integer pullSize;
     private Long pullTimeout;
     private Long consumeTimeout;
+    private Boolean watchEnabled;
 
     public long getConsumerId() {
         return consumerId;
@@ -44,6 +45,14 @@ public class HttpConsumerConfigParam {
 
     public void setConsumeTimeout(Long consumeTimeout) {
         this.consumeTimeout = consumeTimeout;
+    }
+
+    public Boolean getWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(Boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
     }
 
     public String getConsumer() {

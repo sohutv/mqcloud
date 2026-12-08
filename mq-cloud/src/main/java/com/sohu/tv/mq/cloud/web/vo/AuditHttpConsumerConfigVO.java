@@ -17,6 +17,8 @@ public class AuditHttpConsumerConfigVO {
     private Long pullTimeout;
     // 消费超时时间，单位毫秒
     private Long consumeTimeout;
+    // 是否启用watch
+    private Boolean watchEnabled;
     private String topic;
     private String consumer;
 
@@ -58,6 +60,14 @@ public class AuditHttpConsumerConfigVO {
 
     public void setConsumeTimeout(Long consumeTimeout) {
         this.consumeTimeout = consumeTimeout;
+    }
+
+    public Boolean getWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(Boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
     }
 
     public Long getConsumeTimeoutInSeconds() {

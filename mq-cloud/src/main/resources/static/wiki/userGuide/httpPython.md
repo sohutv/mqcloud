@@ -59,7 +59,7 @@ running = True
 
 def httpConsume():
 	# 定义消费消息的参数
-	payload = {'topic': 'mqcloud-http-test-topic', 'consumer': 'clustering-mqcloud-http-consumer', 'pop': True}
+	payload = {'topic': 'mqcloud-http-test-topic', 'consumer': 'clustering-mqcloud-http-consumer'}
 	while running:
 		try:
 			# 拉取消息
@@ -90,7 +90,7 @@ def httpConsume():
 
 		# 延时一会
 		if running:
-			time.sleep(2)
+			time.sleep(0.5)
 			
 	# 进程退出时，提交ACK
 	try:

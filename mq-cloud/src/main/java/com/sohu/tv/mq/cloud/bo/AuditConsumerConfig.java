@@ -23,6 +23,8 @@ public class AuditConsumerConfig {
     // 是否解注册
     private boolean unregister;
 
+    private Boolean watchEnabled;
+
     public long getAid() {
         return aid;
     }
@@ -87,10 +89,18 @@ public class AuditConsumerConfig {
         this.unregister = unregister;
     }
 
+    public Boolean getWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(Boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
+    }
+
     @Override
     public String toString() {
         return "AuditConsumerConfig [aid=" + aid + ", consumerId=" + consumerId + ", retryMessageResetTo="
                 + retryMessageResetTo + ", pause=" + pause + ", pauseClientId=" + pauseClientId + ", enableRateLimit="
-                + enableRateLimit + ", permitsPerSecond=" + permitsPerSecond + "]";
+                + enableRateLimit + ", permitsPerSecond=" + permitsPerSecond + ", unregister=" + unregister + ", watchEnabled=" + watchEnabled + "]";
     }
 }

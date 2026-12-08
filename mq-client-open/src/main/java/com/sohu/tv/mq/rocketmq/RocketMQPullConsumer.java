@@ -26,10 +26,12 @@ import org.apache.rocketmq.remoting.exception.RemotingException;
 import org.apache.rocketmq.remoting.protocol.RemotingCommand;
 import org.apache.rocketmq.remoting.protocol.RequestCode;
 import org.apache.rocketmq.remoting.protocol.admin.TopicStatsTable;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchResponseHeader;
 import org.apache.rocketmq.remoting.protocol.heartbeat.MessageModel;
 
 import java.lang.reflect.Field;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -48,6 +50,8 @@ public class RocketMQPullConsumer extends AbstractConfig {
 
     // 是否暂停消费
     private boolean pause;
+
+    private boolean watchEnabled;
 
     private NoneBlockingRateLimiter rateLimiter;
 
@@ -68,6 +72,8 @@ public class RocketMQPullConsumer extends AbstractConfig {
         setGroup(group);
         consumer = new DefaultMQPullConsumer(group);
         rateLimiter = new NoneBlockingRateLimiter(1024);
+        consumer.setEnableStreamRequestType(false);
+        setShareMQClientInstance(true);
         return this;
     }
 
@@ -143,6 +149,19 @@ public class RocketMQPullConsumer extends AbstractConfig {
         return PullResponse.build(rullResult);
     }
 
+    public TopicWatchResponseHeader watch(String topic, String brokerName, Map<Integer, Long> queueOffsetSnapshot)
+            throws MQClientException, RemotingException, MQBrokerException, InterruptedException {
+        return consumer.watch(topic, brokerName, queueOffsetSnapshot, consumer.getConsumerTimeoutMillisWhenSuspend(),
+                consumer.getBrokerSuspendMaxTimeMillis());
+    }
+
+    public TopicWatchResponseHeader watch(String topic, String brokerName, Map<Integer, Long> queueOffsetSnapshot,
+                                          long consumerTimeoutMillisWhenSuspend, long brokerSuspendMaxTimeMillis)
+            throws MQClientException, RemotingException, MQBrokerException, InterruptedException {
+        return consumer.watch(topic, brokerName, queueOffsetSnapshot, consumerTimeoutMillisWhenSuspend,
+                brokerSuspendMaxTimeMillis);
+    }
+
     public boolean isRunning() {
         return ServiceState.RUNNING == consumer.getDefaultMQPullConsumerImpl().getServiceState();
     }
@@ -192,6 +211,14 @@ public class RocketMQPullConsumer extends AbstractConfig {
 
     public void setPause(boolean pause) {
         this.pause = pause;
+    }
+
+    public boolean isWatchEnabled() {
+        return watchEnabled;
+    }
+
+    public void setWatchEnabled(boolean watchEnabled) {
+        this.watchEnabled = watchEnabled;
     }
 
     @Override
@@ -244,6 +271,23 @@ public class RocketMQPullConsumer extends AbstractConfig {
             logger.error("findBrokerAddressInSubscribe:{} error", group, e);
         }
         return brokers;
+    }
+
+    /**
+     * 获取订阅的broker地址
+     */
+    public String findBrokerAddressInSubscribe(MessageQueue mq) {
+        try {
+            FindBrokerResult findBrokerResult = mqClientInstance.findBrokerAddressInSubscribe(
+                    mqClientInstance.getBrokerNameFromMessageQueue(mq),
+                    consumer.getDefaultMQPullConsumerImpl().getPullAPIWrapper().recalculatePullFromWhichNode(mq), false);
+            if (findBrokerResult != null) {
+                return findBrokerResult.getBrokerAddr();
+            }
+        } catch (Exception e) {
+            logger.error("findBrokerAddressInSubscribe:{} error", group, e);
+        }
+        return null;
     }
 
     /**
