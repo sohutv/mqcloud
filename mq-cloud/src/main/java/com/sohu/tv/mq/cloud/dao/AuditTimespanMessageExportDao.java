@@ -16,8 +16,8 @@ public interface AuditTimespanMessageExportDao {
     /**
      * 保存记录
      */
-    @Insert("insert into audit_timespan_message_export(aid,topic,start,end) "
-            + "values(#{a.aid},#{a.topic},#{a.start},#{a.end})")
+    @Insert("insert into audit_timespan_message_export(aid,topic,decode_type,start,end) "
+            + "values(#{a.aid},#{a.topic},#{a.decodeType},#{a.start},#{a.end})")
     public void insert(@Param("a") AuditTimespanMessageExport auditTimespanMessageExport);
 
     /**

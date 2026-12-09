@@ -7,6 +7,19 @@
 			<input type="text" value="${response.result.topic}" readonly="readonly" class="form-control" />
 		</div>
 	</div>
+	<div class="form-body">
+		<div class="input-group mb-3">
+			<label class="col-md-3"> 消息体: </label>
+			<div class="col-md-7 checkbox">
+				<label data-toggle="tooltip" title="消息解码为String，兼容Protostuff,String,JSON等格式">
+					<input disabled="disabled" type="radio" name="decodeType" value="0" <#if !response.result.bytesDecode>checked</#if>>解码
+				</label>
+				<label data-toggle="tooltip" title="不对消息解码，原始消息体将以base64编码的形式导出">
+					<input disabled="disabled" type="radio" name="decodeType" value="1" <#if response.result.bytesDecode>checked</#if>>不解码
+				</label>
+			</div>
+		</div>
+	</div>
 	<div class="form-group row">
 		<label class="col-form-label col-md-3"> 开始时间: </label>
 		<div class="col-md-9">

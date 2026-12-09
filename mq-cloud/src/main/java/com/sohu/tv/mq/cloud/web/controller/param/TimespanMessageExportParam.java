@@ -19,6 +19,8 @@ public class TimespanMessageExportParam {
     // 结束时间戳
     @Range(min = 1)
     private long end;
+    // 解码类型 0:默认解码, 1:bytes base64
+    private int decodeType;
 
     public String getTopic() {
         return topic;
@@ -42,5 +44,13 @@ public class TimespanMessageExportParam {
 
     public void setEnd(long end) {
         this.end = end;
+    }
+
+    public int getDecodeType() {
+        return decodeType;
+    }
+
+    public void setDecodeType(int decodeType) {
+        this.decodeType = decodeType;
     }
 }

@@ -24,7 +24,7 @@ public class MessageExportServiceTest {
     public void testExport() {
         long end = System.currentTimeMillis();
         long start = end - 10 * 60 * 1000;
-        Result<?> result = messageExportService.export(0, "mqcloud5-test-topic", start, end);
+        Result<?> result = messageExportService.export(0, "mqcloud5-test-topic", start, end, false);
         Assert.assertTrue(result.isOK());
     }
 

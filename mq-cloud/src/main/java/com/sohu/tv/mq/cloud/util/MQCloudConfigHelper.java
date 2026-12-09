@@ -19,7 +19,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationEventPublisherAware;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
@@ -165,6 +165,9 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
     // mq代理服务列表
     private String mqProxyServerString;
 
+    // mq producer代理服务列表
+    private String mqProducerProxyServer;
+
     // http协议生产uri前缀
     private String httpProducerUriPrefix;
     // http协议消费uri前缀
@@ -181,6 +184,9 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
 
     // proxy acl
     private List<Map<String, Object>> proxyAcls;
+
+    // 预期参与Proxy检测的MQCloud实例数，默认1，部署时需配置为实际实例数量
+    private int proxyMonitorInstanceCount = 1;
 
     // 第一次搜索的最大队列数
     private int maxQueueNumOfFirstSearch = 50;
@@ -231,6 +237,8 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
 
     // 自动订阅的消费者过期时间，单位毫秒
     private long autoSubscribeConsumerExpireTime = 24 * 3600 * 1000L;
+
+    private Set<String> base64Message;
 
     @Autowired
     private CommonConfigService commonConfigService;
@@ -706,6 +714,10 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
         this.mqProxyServerString = mqProxyServerString;
     }
 
+    public String getMqProducerProxyServer() {
+        return mqProducerProxyServer;
+    }
+
     public String getHttpProducerUriPrefix() {
         return httpProducerUriPrefix;
     }
@@ -1026,6 +1038,10 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
                 .orElse(null);
     }
 
+    public int getProxyMonitorInstanceCount() {
+        return proxyMonitorInstanceCount;
+    }
+
     public String getOrderTopicKVConfig(String cid) {
         if (orderTopicKVConfig == null) {
             return null;
@@ -1061,6 +1077,13 @@ public class MQCloudConfigHelper implements ApplicationEventPublisherAware, Comm
 
     public Set<String> getMqcloudServers() {
         return mqcloudServers;
+    }
+
+    public boolean isBase64Message(String topic){
+        if (base64Message == null) {
+            return false;
+        }
+        return base64Message.contains(topic);
     }
 
     public void setMqcloudServers(Set<String> mqcloudServers) {

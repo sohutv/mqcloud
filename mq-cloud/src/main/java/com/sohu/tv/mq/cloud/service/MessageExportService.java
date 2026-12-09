@@ -32,10 +32,7 @@ import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +78,9 @@ public class MessageExportService {
     @Autowired
     private MessageService messageService;
 
+    @Autowired
+    private ProtostuffMessageDecodeService protostuffMessageDecodeService;
+
     private ThreadPoolExecutor exportMessageThreadPool = new ThreadPoolExecutor(
             1, 1, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue<>(),
             new ThreadFactoryBuilder().setNameFormat("exportMessage-%d").setDaemon(true).build());
@@ -93,7 +93,7 @@ public class MessageExportService {
      * @param end
      * @param callback
      */
-    public void exportAsync(long aid, String topic, long start, long end, java.util.function.Consumer<Result> callback) {
+    public void exportAsync(long aid, String topic, long start, long end, boolean byteBody, java.util.function.Consumer<Result> callback) {
         exportMessageThreadPool.execute(() -> {
             try {
                 // 更新状态为审核中
@@ -105,7 +105,7 @@ public class MessageExportService {
                 // 保存消息导出记录
                 saveRecord(aid);
                 // 消息导出
-                Result<?> exportResult = export(aid, topic, start, end);
+                Result<?> exportResult = export(aid, topic, start, end, byteBody);
                 // 回调
                 callback.accept(exportResult);
             } catch (Exception e) {
@@ -123,7 +123,7 @@ public class MessageExportService {
      * @param end
      * @return
      */
-    public Result<?> export(long aid, String topic, long start, long end) {
+    public Result<?> export(long aid, String topic, long start, long end, boolean byteBody) {
         // 获取topic信息
         boolean isDLQ = CommonUtil.isDeadTopic(topic);
         Result<Topic> topicResult = null;
@@ -159,11 +159,6 @@ public class MessageExportService {
         long exportedCount = 0;
         long time = System.currentTimeMillis();
         try {
-            // 特定类型使用自定义的classloader
-            if (mqCloudConfigHelper.getClassList() != null &&
-                    mqCloudConfigHelper.getClassList().contains(topicResult.getResult().getName())) {
-                Thread.currentThread().setContextClassLoader(messageService.getMessageTypeClassLoader());
-            }
             pullConsumer = buildMQPullConsumer(topic, nsListResult.getResult().stream()
                     .map(NameServer::getAddr)
                     .collect(Collectors.joining(";")), start, end);
@@ -190,6 +185,9 @@ public class MessageExportService {
             for (MQOffset mqOffset : mqOffsetList) {
                 logger.info("mqOffset:{}", mqOffset);
                 long startOffset = mqOffset.getMinOffset();
+                if (startOffset < 0) {
+                    continue;
+                }
                 long endOffset = mqOffset.getMaxOffset();
                 long prevExportedCount = exportedCount;
                 MessageQueue mq = mqOffset.getMq();
@@ -219,8 +217,11 @@ public class MessageExportService {
                                         mq.getBrokerName(), mq.getQueueId(), sdf.format(new Date(msgTime)));
                             }
                             // 写入文件
-                            writer.append(decodeMessage(serializerType, msg));
-                            writer.newLine();
+                            String s = decodeMessage(topic, serializerType, msg, byteBody);
+                            if (s != null) {
+                                writer.append(s);
+                                writer.newLine();
+                            }
                         }
                     }
                     if (prevExportedCount == 0 || exportedCount - prevExportedCount >= 50000) {
@@ -259,18 +260,122 @@ public class MessageExportService {
         return copyFileToDownloadMachine(aid, file);
     }
 
-    private String decodeMessage(int serializerType, MessageExt msg) throws Exception {
-        Object msgObj = MessageSerializerEnum.getMessageSerializerByType(serializerType).deserialize(msg.getBody());
+    private String decodeMessage(String topic, int serializerType, MessageExt msg, boolean byteBody) throws Exception {
         String msgString = null;
-        if (msgObj instanceof byte[]) {
-            msgString = new String((byte[]) msgObj, "UTF-8");
-        } else if (msgObj instanceof String) {
-            msgString = (String) msgObj;
+        if (byteBody || mqCloudConfigHelper.isBase64Message(topic)) {
+            msgString = Base64.getEncoder().encodeToString(msg.getBody());
         } else {
-            msgString = JSONUtil.toJSONString(msgObj);
+            Object msgObj = protostuffMessageDecodeService.decode(msg.getBody(), topic);
+            if (msgObj instanceof byte[]) {
+                msgString = new String((byte[]) msgObj, "UTF-8");
+            } else if (msgObj instanceof String) {
+                msgString = (String) msgObj;
+            } else {
+                msgString = JSONUtil.toJSONString(msgObj);
+            }
         }
-        ExportedMessage exportedMessage = new ExportedMessage(msg.getMsgId(), msg.getStoreTimestamp(), msgString);
+        String lmq = CommonUtil.getLmqTopicInfo(msg);
+        ExportedMessage exportedMessage = new ExportedMessage(msg.getMsgId(), msg.getStoreTimestamp(), msgString,
+                msg.getBrokerName(), msg.getQueueId(), msg.getQueueOffset(), lmq);
         return JSONUtil.toJSONString(exportedMessage);
+    }
+
+    /**
+     * 消息导出
+     */
+    public Result<?> export(String topic, List<String> msgIds, boolean byteBody) {
+        BufferedWriter writer = null;
+        File file = null;
+        Result<?> msgResult = null;
+        long time = System.currentTimeMillis();
+        try {
+            String localPath = mqCloudConfigHelper.getExportedMessageLocalPath();
+            if (StringUtils.isBlank(localPath)) {
+                ApplicationHome home = new ApplicationHome(getClass());
+                localPath = home.getDir().getAbsolutePath();
+            }
+            file = new File(localPath, topic + "-" + DateUtil.getFormat(DateUtil.YMDHMS).format(new Date()));
+            writer = Files.newBufferedWriter(Paths.get(file.toURI()));
+            BufferedWriter finalWriter = writer;
+            msgResult = queryByMsgIds(topic, msgIds, byteBody, s -> {
+                try {
+                    finalWriter.append(s);
+                    finalWriter.newLine();
+                } catch (IOException e) {
+                    logger.error("write message error", e);
+                }
+            });
+            long use = System.currentTimeMillis() - time;
+            if (msgResult.isOK()) {
+                logger.info("export:{} size:{} export use:{}ms", file.getAbsolutePath(), msgResult.getResult(), use);
+            }
+        } catch (Exception e) {
+            logger.error("{} export error", topic, e);
+            return Result.getDBErrorResult(e);
+        } finally {
+            if (writer != null) {
+                try {
+                    writer.close();
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+        }
+        if (!msgResult.isOK()) {
+            return msgResult;
+        }
+        // 复制文件到下载机器
+        return copyFileToDownloadMachine(0, file);
+    }
+
+    /**
+     * 消息查询
+     */
+    public Result<?> queryByMsgIds(String topic, List<String> msgIds, boolean byteBody, java.util.function.Consumer<String> callback) {
+        // 获取topic信息
+        boolean isDLQ = CommonUtil.isDeadTopic(topic);
+        Result<Topic> topicResult = null;
+        if (isDLQ) {
+            String consumer = topic.substring(MixAll.DLQ_GROUP_TOPIC_PREFIX.length());
+            Result<Consumer> consResult = consumerService.queryConsumerByName(consumer);
+            if (consResult.isNotOK()) {
+                return consResult;
+            }
+            topicResult = topicService.queryTopic(consResult.getResult().getTid());
+        } else {
+            topicResult = topicService.queryTopic(topic);
+        }
+        if (topicResult.isNotOK()) {
+            return topicResult;
+        }
+        int msgCount = 0;
+        int serializerType = topicResult.getResult().getSerializer();
+        try {
+            // 遍历队列
+            int cid = topicResult.getResult().getClusterId();
+            for (String msgId : msgIds) {
+                logger.info("query msgId:{}", msgId);
+                Result<MessageExt> messageExtResult = messageService.viewMessageCompatible(cid, topic, msgId);
+                if (messageExtResult.isNotOK()) {
+                    logger.warn("msgId:{} viewMessage error:{}", msgId, messageExtResult);
+                    continue;
+                }
+                MessageExt msg = messageExtResult.getResult();
+                // 写入文件
+                String s = decodeMessage(topic, serializerType, msg, byteBody);
+                if (s != null) {
+                    ++msgCount;
+                    callback.accept(s);
+                }
+            }
+        } catch (Exception e) {
+            logger.error("{} export error", topic, e);
+            return Result.getDBErrorResult(e);
+        }
+        if (msgCount == 0) {
+            return Result.getResult(Status.NO_RESULT);
+        }
+        return Result.getResult(msgCount);
     }
 
     /**
@@ -387,6 +492,9 @@ public class MessageExportService {
             // 获取偏移量
             long endOffset = pullConsumer.searchOffset(mq, end);
             long startOffset = pullConsumer.searchOffset(mq, start);
+            if (startOffset == -1 || endOffset == -1) {
+                continue;
+            }
             // 处理非法情况
             if (startOffset >= endOffset) {
                 if (startOffset == 0) {

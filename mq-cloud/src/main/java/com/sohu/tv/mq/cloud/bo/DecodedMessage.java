@@ -95,9 +95,7 @@ public class DecodedMessage extends MessageExt {
         map.put("born", getBornTimestamp());
         map.put("client", address(getBornHost()));
         map.put("store", getStoreTimestamp());
-        if(timerDeliverTime > 0) {
-            map.put("msgId", getMsgId());
-        }
+        map.put("msgId", getMsgId());
         return JSONUtil.toJSONString(map);
     }
     

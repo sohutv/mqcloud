@@ -298,7 +298,7 @@
 							<th>broker:队列</th>
 							<th id="keysTD">keys</th>
 							<th id="tagsTD">tags</th>
-							<th id="detailTD">详情 <img id="jsonImg" title="查看json格式消息" data-toggle="tooltip" onclick="toggleMsgJson()" src="${request.contextPath}/assets/img/json1.png" style="height:21px;cursor:pointer;vertical-align:bottom;"></th>
+							<th id="detailTD" class="text-center">详情 <img id="jsonImg" title="查看json格式消息" data-toggle="tooltip" onclick="toggleMsgJson()" src="${request.contextPath}/assets/img/json1.png" style="height:21px;cursor:pointer;vertical-align:bottom;"></th>
 							<th><input title="全选或取消全选" data-toggle="tooltip" onclick="toggleMsgCheck(this)" type="checkbox"></th>
 						</tr>
 					</thead>
@@ -502,6 +502,19 @@
 					</div>
 					<div class="form-body">
 						<div class="input-group mb-3">
+							<label class="col-md-3"> 消息体: </label>
+							<div class="col-md-7 checkbox">
+								<label data-toggle="tooltip" title="消息解码为String，兼容Protostuff,String,JSON等格式">
+									<input type="radio" name="decodeType" value="0" checked>解码
+								</label>
+								<label data-toggle="tooltip" title="不对消息解码，原始消息体将以base64编码的形式导出">
+									<input type="radio" name="decodeType" value="1">不解码
+								</label>
+							</div>
+						</div>
+					</div>
+					<div class="form-body">
+						<div class="input-group mb-3">
 							<label class="col-form-label col-md-3"> 开始时间: </label>
 							<div class="col-md-9">
 								<input type="text" readonly="readonly" id="timespanExportStartShow" class="form-control" />
@@ -558,6 +571,26 @@
             </div>
         </div>
     </div>
+</div>
+
+<!-- rawMsg详情 -->
+<div id="viewRawMsgModel" class="modal fade">
+	<div class="modal-dialog modal-xl">
+		<div class="modal-content">
+			<div class="modal-header">
+				<h5 class="modal-title">原始消息(Base64编码)</h5>
+				<button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+			</div>
+			<div class="modal-body row">
+				<div class="col-md-11">
+					<pre id="viewRawMsgBody"></pre>
+				</div>
+				<div class="col-md-1">
+					<button id="viewRawMsgCopy" type="button" class="btn btn-xs btn-outline-secondary copied" data-tooltip="true" title="复制" data-clipboard-text=""><i class="fas fa-copy"></i></button>
+				</div>
+			</div>
+		</div>
+	</div>
 </div>
 
 <script>
@@ -821,7 +854,7 @@ $(function(){
  	var defaultTimerOption = {
 		format: 'YYYY-MM-DD HH:mm:ss',
 		minDate: moment({h:0, m:0, s:0, ms:0}).subtract(${cluster.fileReservedDays}, 'days'),
-		maxDate: '${.now?string("yyyy-MM-dd HH:mm:ss")}',
+		maxDate: moment('${.now?string("yyyy-MM-dd HH:mm:ss")}').add(5, 'minutes'),
 		icons: { time: 'far fa-clock' },
 		focusOnShow: false
 	}
@@ -839,7 +872,7 @@ $(function(){
 	var dayTimerOption = {
 		format: 'YYYY-MM-DD HH:mm:ss',
 		minDate: moment({h:0, m:0, s:0, ms:0}).subtract(${cluster.fileReservedDays}, 'days'),
-		maxDate: '${.now?string("yyyy-MM-dd HH:mm:ss")}',
+		maxDate: moment('${.now?string("yyyy-MM-dd HH:mm:ss")}').add(5, 'minutes'),
 		icons: { time: 'far fa-clock' },
 		focusOnShow: false
 	}
@@ -858,7 +891,7 @@ $(function(){
 	var endTimeOption = {
 		format: 'YYYY-MM-DD HH:mm:ss',
 		minDate: moment({h:0, m:0, s:0, ms:0}).subtract(${cluster.fileReservedDays}, 'days'),
-		maxDate: '${.now?string("yyyy-MM-dd HH:mm:ss")}',
+		maxDate: moment('${.now?string("yyyy-MM-dd HH:mm:ss")}').add(5, 'minutes'),
 		defaultDate: '${.now?string("yyyy-MM-dd HH:mm:ss")}',
 		icons: { time: 'far fa-clock' },
 		focusOnShow: false
@@ -898,7 +931,8 @@ $(function(){
 		changeQueryType("timerWheel");
 	} else if (queryType == "offset") {
 		$("#searchCondition").selectpicker('val', queryType);
-		changeSearchType(queryType);
+	} else {
+		$("#searchCondition").selectpicker('val', "time");
 	}
 
 	// 初始化key查询方式的时间
@@ -1425,5 +1459,22 @@ function showMsgJsonView(showJsonMsg){
 
 function toViewMessage(msgId) {
 	window.open("${request.contextPath}/user/topic/${RequestParameters.tid}/detail?tab=msg&queryType=msgId&unqId=" + msgId, '_blank');
+}
+
+function viewRawMsg(msgId) {
+	$.get('${request.contextPath}/topic/message/queryByMsgId', {
+		msgIds: msgId,
+		byteBody: true,
+		topic: $("#topicDiv").val()
+	}, function (data) {
+		if (data.status == 200) {
+			var msg = JSON.parse(data.result[0]);
+			$("#viewRawMsgBody").html(msg.body);
+			$("#viewRawMsgCopy").attr("data-clipboard-text", msg.body);
+			$("#viewRawMsgModel").modal('show');
+		} else {
+			toastr.error("操作失败！" + data.message);
+		}
+	}, 'json');
 }
 </script>

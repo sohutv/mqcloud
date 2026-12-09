@@ -152,7 +152,7 @@ function addCluster(){
 
 function updateStatus(comp, id, status){
 	disable(comp);
-	post('${request.contextPath}/admin/cluster/update/status/', {
+	post('${request.contextPath}/admin/cluster/update/status', {
 		id: id,
 		status: status
 	}, function (data) {

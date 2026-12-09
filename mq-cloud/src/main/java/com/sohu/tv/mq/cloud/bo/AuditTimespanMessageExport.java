@@ -18,6 +18,8 @@ public class AuditTimespanMessageExport {
     private long start;
     // 结束时间戳
     private long end;
+    // 解码类型 0:默认解码, 1:bytes base64
+    private int decodeType;
 
     public long getAid() {
         return aid;
@@ -57,6 +59,18 @@ public class AuditTimespanMessageExport {
 
     public String getEndFormat() {
         return DateUtil.getFormat(DateUtil.YMD_BLANK_HMS_COLON).format(new Date(end));
+    }
+
+    public int getDecodeType() {
+        return decodeType;
+    }
+
+    public void setDecodeType(int decodeType) {
+        this.decodeType = decodeType;
+    }
+
+    public boolean isBytesDecode() {
+        return decodeType == 1;
     }
 
     @Override

@@ -9,10 +9,12 @@
 					<td data-tooltip="true" title="偏移量:${msg.queueOffset}">${msg.broker!}:${msg.queueId}</td>
 					<td>${msg.keys!}</td>
 					<td>${msg.tags!}</td>
-					<td>&nbsp;<button type="button" class="btn btn-xs btn-outline-secondary" data-tooltip="true" title="查看消息轨迹" onclick=track(${msg.toJson()}) data-target="#trackModal" data-toggle="modal"><i class="fas fa-eye"></i></button>
-					<#if traceEnabled>
-						<button type="button" class="btn btn-xs btn-outline-secondary" data-tooltip="true" title="查看追踪信息" onclick="traceHasTime('${msg.msgId}')"><i class="fas fa-shoe-prints"></i></button>
-					</#if>
+					<td class="text-center">
+						<button type="button" class="btn btn-xs btn-outline-secondary" data-tooltip="true" title="查看原始消息(Base64编码)" onclick=viewRawMsg('${msg.msgId}')><i class="fas fa-fw fa-grip-horizontal"></i></button>
+						<button type="button" class="btn btn-xs btn-outline-secondary" data-tooltip="true" title="查看消息轨迹" onclick=track(${msg.toJson()}) data-target="#trackModal" data-toggle="modal"><i class="fas fa-fw fa-eye pointer"></i></button>
+						<#if traceEnabled>
+							<button type="button" class="btn btn-xs btn-outline-secondary" data-tooltip="true" title="查看追踪信息" onclick="traceHasTime('${msg.msgId}')"><i class="fas fa-fw fa-shoe-prints"></i></button>
+						</#if>
 					</td>
 					<td><input title="选择消息：${msg_index + 1 + response.result.mqc.prevSize}" data-tooltip="true" type="checkbox" data="${msg.offsetMsgId}" dataIdx="${msg_index + 1 + response.result.mqc.prevSize}"></td>
 				</tr>
