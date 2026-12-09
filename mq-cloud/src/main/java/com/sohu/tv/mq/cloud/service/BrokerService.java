@@ -844,10 +844,12 @@ public class BrokerService {
         int newProducerConnectionSize = newResult.getResult().getProducerConnectionSize();
         int preConsumerConnectionSize = preResult.getResult().getConsumerConnectionSize();
         int preProducerConnectionSize = preResult.getResult().getProducerConnectionSize();
-        if (newConsumerConnectionSize >= preConsumerConnectionSize && newProducerConnectionSize >= preProducerConnectionSize) {
-            return Result.getOKResult();
+        if (newProducerConnectionSize < preProducerConnectionSize) {
+            return Result.getErrorResult("conn p:" + newProducerConnectionSize + "<" + preProducerConnectionSize);
         }
-        return Result.getErrorResult("conn c:" + newConsumerConnectionSize + "<" + preConsumerConnectionSize + ", p:" + newProducerConnectionSize + "<" + preProducerConnectionSize);
-
+        if (newConsumerConnectionSize + 10 < preConsumerConnectionSize) {
+            return Result.getErrorResult("conn c:" + newConsumerConnectionSize + "<" + preConsumerConnectionSize);
+        }
+        return Result.getOKResult();
     }
 }
