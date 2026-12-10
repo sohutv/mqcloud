@@ -327,4 +327,11 @@ public class ConsumerProgressVO {
         sb.append("消费完");
         return sb.toString();
     }
+
+    public int getClientIpCount() {
+        if (CollectionUtils.isEmpty(consumeStatsList)) {
+            return 0;
+        }
+        return consumeStatsList.get(0).getClientIpCount();
+    }
 }
