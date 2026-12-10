@@ -2,8 +2,7 @@ package com.sohu.tv.mq.cloud.bo;
 
 import org.apache.rocketmq.remoting.protocol.admin.OffsetWrapper;
 import org.apache.rocketmq.common.message.MessageQueue;
-
-import java.util.Arrays;
+import org.springframework.util.CollectionUtils;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -88,5 +87,15 @@ public class ConsumeStatsExt {
 
     public void setDisablePause(boolean disablePause) {
         this.disablePause = disablePause;
+    }
+
+    public int getClientIpCount() {
+        if (CollectionUtils.isEmpty(offsetTable)) {
+            return 0;
+        }
+        return (int) offsetTable.values().stream()
+                .map(offset -> ((OffsetWrapperExt) offset).getClientIp())
+                .distinct()
+                .count();
     }
 }
