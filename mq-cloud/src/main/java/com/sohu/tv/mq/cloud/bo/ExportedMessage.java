@@ -10,14 +10,22 @@ public class ExportedMessage {
     private String msgId;
     private long timestamp;
     private String body;
+    private String brokerName;
+    private int queueId;
+    private long offset;
+    private String liteTopics;
 
     public ExportedMessage() {
     }
 
-    public ExportedMessage(String msgId, long timestamp, String body) {
+    public ExportedMessage(String msgId, long timestamp, String body, String brokerName, int queueId, long offset, String liteTopics) {
         this.msgId = msgId;
         this.timestamp = timestamp;
         this.body = body;
+        this.brokerName = brokerName;
+        this.queueId = queueId;
+        this.offset = offset;
+        this.liteTopics = liteTopics;
     }
 
     public String getMsgId() {
@@ -42,6 +50,22 @@ public class ExportedMessage {
 
     public void setBody(String body) {
         this.body = body;
+    }
+
+    public String getBrokerName() {
+        return brokerName;
+    }
+
+    public int getQueueId() {
+        return queueId;
+    }
+
+    public long getOffset() {
+        return offset;
+    }
+
+    public String getLiteTopics() {
+        return liteTopics;
     }
 
     @Override
