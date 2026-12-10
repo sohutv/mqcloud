@@ -31,9 +31,9 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.HtmlUtils;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -536,20 +536,6 @@ public class ConsumerController extends ViewController {
         return Result.getWebResult(consumerListResult);
     }
 
-    /**
-     * 消费者列表
-     * 
-     * @param topicParam
-     * @return
-     * @throws Exception
-     */
-    @ResponseBody
-    @RequestMapping("/list/all")
-    public Result<?> listAll(UserInfo userInfo) throws Exception {
-        Result<List<Consumer>> consumerListResult = consumerService.queryAll();
-        return Result.getWebResult(consumerListResult);
-    }
-
     @RequestMapping(value = "/associate", method = RequestMethod.GET)
     public String associate(Map<String, Object> map)
             throws Exception {
@@ -907,6 +893,13 @@ public class ConsumerController extends ViewController {
         logger.info(userInfo.getUser().notBlankName() + " update consumer trace , cid:{}, traceEnabled:{}, status:{}",
                 cid,
                 traceEnabled, result.isOK());
+        Consumer consumer = consumerService.queryById(cid).getResult();
+        if (consumer != null && consumer.isHttpProtocol() && traceEnabled == 1) {
+            Result<?> httpResult = mqProxyService.enableConsumerTrace(userInfo, consumer.getName());
+            if (httpResult.isNotOK()) {
+                return Result.getWebResult(httpResult);
+            }
+        }
         return Result.getWebResult(result);
     }
 
