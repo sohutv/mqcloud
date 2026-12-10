@@ -7,6 +7,6 @@ package com.sohu.tv.mq.util;
 public class Version {
     
     public static String get() {
-        return "5.4.0";
+        return "5.4.1";
     }
 }
