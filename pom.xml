@@ -17,7 +17,7 @@
 	</modules>
 
 	<properties>
-		<revision>5.4.0</revision>
+		<revision>5.4.1</revision>
 		<slf4j.version>1.7.30</slf4j.version>
 		<junit.version>4.13.1</junit.version>
 		<rocketmq.version>5.4.0-sohu-03</rocketmq.version>
