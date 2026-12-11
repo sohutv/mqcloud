@@ -37,10 +37,11 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
+import java.text.ParseException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -92,6 +93,41 @@ public class TopicMessageController extends ViewController {
     @Autowired
     private ConsumerService consumerService;
 
+    @Autowired
+    private MessageExportService messageExportService;
+
+    /**
+     * 发送一条 Topic 消息。仅管理员或该 Topic 的生产者可用，不经过审核流程。
+     */
+    @ResponseBody
+    @RequestMapping(value = "/send", method = RequestMethod.POST)
+    public Result<?> send(UserInfo userInfo,
+                          @RequestParam("tid") long tid,
+                          @RequestParam("message") String message,
+                          @RequestParam(name = "deliveryTime", required = false) String deliveryTime) {
+        long deliveryTimestamp = 0;
+        if (!StringUtils.isBlank(deliveryTime)) {
+            try {
+                deliveryTimestamp = DateUtil.getFormat(DateUtil.YMD_DASH_BLANK_HMS_COLON).parse(deliveryTime).getTime();
+                long leftTime = deliveryTimestamp - System.currentTimeMillis();
+                if (leftTime > (3 * 24 * 3600 * 1000L + 600 * 1000L)) {
+                    return Result.getResult(Status.PARAM_ERROR).setMessage("投递时间不能超过3天");
+                } else if (leftTime <= 10000) {
+                    deliveryTimestamp = 0;
+                }
+            } catch (ParseException e) {
+                logger.error("parse deliveryTime error, deliveryTime:{}", deliveryTime, e);
+                return Result.getResult(Status.PARAM_ERROR).setMessage("投递时间格式错误，应为yyyy-MM-dd HH:mm:ss");
+            }
+        }
+        return messageService.send(userInfo, tid, message, deliveryTimestamp);
+    }
+
+    @RequestMapping("/send/index")
+    public String sendIndex(UserInfo userInfo, @RequestParam("tid") long tid, Map<String, Object> map) {
+        setResult(map, "tid", tid);
+        return viewModule() + "/send";
+    }
 
     /**
      * 首页
@@ -1049,6 +1085,55 @@ public class TopicMessageController extends ViewController {
         }
         Result<List<UserConsumer>> rst = userConsumerService.queryUserConsumer(userInfo.getUser().getId(), tid, cid);
         return rst.isNotEmpty();
+    }
+
+    /**
+     * 根据msgId导出消息
+     */
+    @ResponseBody
+    @RequestMapping("/exportByMsgId")
+    public Result<?> exportByMsgId(UserInfo userInfo,
+                                   HttpServletRequest request,
+                                   HttpServletResponse response,
+                                   @RequestParam("topic") String topic,
+                                   @RequestParam(name = "msgIds") String msgIds,
+                                   @RequestParam(name = "byteBody", required = false) boolean byteBody,
+                                   Map<String, Object> map) throws Exception {
+        List<String> msgIdList = Arrays.stream(msgIds.split(","))
+                .map(String::trim)
+                .collect(Collectors.toList());
+        if (CollectionUtils.isEmpty(msgIdList)) {
+            return Result.getResult(Status.PARAM_ERROR);
+        }
+        return messageExportService.export(topic, msgIdList, byteBody);
+    }
+
+    /**
+     * 根据msgId查询消息
+     */
+    @ResponseBody
+    @RequestMapping("/queryByMsgId")
+    public Result<?> queryByMsgId(UserInfo userInfo,
+                                   HttpServletRequest request,
+                                   HttpServletResponse response,
+                                   @RequestParam("topic") String topic,
+                                   @RequestParam(name = "msgIds") String msgIds,
+                                   @RequestParam(name = "byteBody", required = false) boolean byteBody,
+                                   Map<String, Object> map) throws Exception {
+        List<String> msgIdList = Arrays.stream(msgIds.split(","))
+                .map(String::trim)
+                .collect(Collectors.toList());
+        if (CollectionUtils.isEmpty(msgIdList)) {
+            return Result.getResult(Status.PARAM_ERROR);
+        }
+        List<String> msgList = new ArrayList<>();
+        Result<?> queryResult = messageExportService.queryByMsgIds(topic, msgIdList, byteBody, s -> {
+            msgList.add(s);
+        });
+        if (queryResult.isNotOK()) {
+            return queryResult;
+        }
+        return Result.getResult(msgList);
     }
 
     @Override
