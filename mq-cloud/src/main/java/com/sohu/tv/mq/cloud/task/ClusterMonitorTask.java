@@ -5,6 +5,7 @@ import com.sohu.tv.mq.cloud.bo.UserWarn.WarnType;
 import com.sohu.tv.mq.cloud.service.*;
 import com.sohu.tv.mq.cloud.util.MQCloudConfigHelper;
 import com.sohu.tv.mq.cloud.util.Result;
+import com.sohu.tv.mq.util.CommonUtil;
 import net.javacrumbs.shedlock.core.SchedulerLock;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.rocketmq.remoting.protocol.body.KVTable;
@@ -15,6 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -314,53 +316,127 @@ public class ClusterMonitorTask {
     }
 
     /**
-     * 每6分钟监控一次
+     * 每个MQCloud实例每分钟检测一次Proxy。
+     *
+     * 此任务不加分布式锁，确保所有实例都参与检测，并以本机IP作为实例标识分别保存检测结果。
      */
-    @Scheduled(cron = "03 */6 * * * *")
-    @SchedulerLock(name = "proxyMonitor", lockAtMostFor = 345000, lockAtLeastFor = 345000)
-    public void proxyMonitor() {
+    @Scheduled(cron = "03 * * * * *")
+    public void proxyCheck() {
         if (clusterService.getAllMQCluster() == null) {
-            logger.warn("proxyMonitor mqcluster is null");
+            logger.warn("proxyCheck mqcluster is null");
             return;
         }
         long start = System.currentTimeMillis();
-        List<ClusterStat> clusterStatList = new ArrayList<>();
         for (Cluster mqCluster : clusterService.getAllMQCluster()) {
             // 更新期间不再执行监控任务
             if (mqCluster.isBrokerUpdating()) {
                 logger.info("cluster:{} monitor is pausing", mqCluster.getName());
                 continue;
             }
-            ClusterStat clusterStat = monitorProxy(mqCluster);
+            checkProxy(mqCluster);
+        }
+        logger.info("check proxy end! instanceId:{}, use:{}ms", CommonUtil.IP, System.currentTimeMillis() - start);
+    }
+
+    /**
+     * 检测指定集群的Proxy，并保存当前MQCloud实例的检测结果。
+     *
+     * 此处只记录当前实例的检测票，不直接修改Proxy的最终可用状态。
+     *
+     * @param mqCluster 待检测的集群
+     */
+    private void checkProxy(Cluster mqCluster) {
+        Result<List<Proxy>> listResult = proxyService.query(mqCluster.getId());
+        if (listResult.isEmpty()) {
+            return;
+        }
+        listResult.getResult().stream().forEach(proxy -> {
+            Result<?> result = retry(() -> proxyService.healthCheck(proxy.getAddr()), 2);
+            if (result.isOK()) {
+                proxyService.saveCheck(mqCluster.getId(), proxy.getAddr(), CommonUtil.IP, CheckStatusEnum.OK);
+            } else {
+                proxyService.saveCheck(mqCluster.getId(), proxy.getAddr(), CommonUtil.IP, CheckStatusEnum.FAIL);
+            }
+        });
+    }
+
+    /**
+     * 汇总所有MQCloud实例的Proxy检测结果。
+     *
+     * ShedLock保证同一时刻只有一个实例执行汇总；使用最近两分钟的检测结果，避免检测任务短暂延迟导致误判。
+     */
+    @Scheduled(cron = "50 * * * * *")
+    @SchedulerLock(name = "proxyMonitor", lockAtMostFor = 55000, lockAtLeastFor = 55000)
+    public void proxyMonitor() {
+        if (clusterService.getAllMQCluster() == null) {
+            logger.warn("proxyMonitor mqcluster is null");
+            return;
+        }
+        int instanceCount = mqCloudConfigHelper.getProxyMonitorInstanceCount();
+        if (instanceCount <= 0) {
+            logger.error("proxyMonitorInstanceCount:{} is invalid", instanceCount);
+            return;
+        }
+        long start = System.currentTimeMillis();
+        Date validTime = new Date(start - 2 * 60 * 1000L);
+        List<ClusterStat> clusterStatList = new ArrayList<>();
+        for (Cluster mqCluster : clusterService.getAllMQCluster()) {
+            if (mqCluster.isBrokerUpdating()) {
+                logger.info("cluster:{} proxy monitor is pausing", mqCluster.getName());
+                continue;
+            }
+            ClusterStat clusterStat = monitorProxy(mqCluster, instanceCount, validTime);
             if (clusterStat != null) {
                 clusterStatList.add(clusterStat);
             }
         }
         handleAlarmMessage(clusterStatList, WarnType.PROXY_ERROR);
-        logger.info("monitor proxy end! use:{}ms", System.currentTimeMillis() - start);
+        logger.info("monitor proxy end! instanceCount:{}, use:{}ms", instanceCount,
+                System.currentTimeMillis() - start);
     }
 
     /**
-     * ping proxy
+     * 汇总指定集群中每个Proxy的有效检测票，并更新最终状态。
      *
-     * @param mqCluster
+     * 任一实例检测成功即恢复为可用；失败票等于预期实例数时才置为不可用；票数与配置不一致时保持原状态。
+     *
+     * @param mqCluster 集群信息
+     * @param instanceCount 预期参与检测的MQCloud实例数
+     * @param validTime 检测结果有效期的起始时间
+     * @return 存在被判定为不可用的Proxy时返回告警信息，否则返回null
      */
-    private ClusterStat monitorProxy(Cluster mqCluster) {
+    private ClusterStat monitorProxy(Cluster mqCluster, int instanceCount, Date validTime) {
         Result<List<Proxy>> listResult = proxyService.query(mqCluster.getId());
         if (listResult.isEmpty()) {
             return null;
         }
         List<String> statList = new ArrayList<>();
-        listResult.getResult().stream().forEach(proxy -> {
-            Result<?> result = retry(() -> proxyService.healthCheck(proxy.getAddr()));
-            if (result.isOK()) {
-                proxyService.update(mqCluster.getId(), proxy.getAddr(), CheckStatusEnum.OK);
-            } else {
-                proxyService.update(mqCluster.getId(), proxy.getAddr(), CheckStatusEnum.FAIL);
-                statList.add(result.getMessage());
+        listResult.getResult().forEach(proxy -> {
+            Result<Integer> okCountResult = proxyService.countCheck(mqCluster.getId(), proxy.getAddr(),
+                    CheckStatusEnum.OK, validTime);
+            if (okCountResult.isNotOK()) {
+                return;
             }
+            // 任一实例检测成功，立即恢复Proxy状态，无需再统计失败票
+            if (okCountResult.getResult() > 0) {
+                proxyService.update(mqCluster.getId(), proxy.getAddr(), CheckStatusEnum.OK);
+                return;
+            }
+            Result<Integer> failCountResult = proxyService.countCheck(mqCluster.getId(), proxy.getAddr(),
+                    CheckStatusEnum.FAIL, validTime);
+            if (failCountResult.isNotOK()) {
+                return;
+            }
+            if (failCountResult.getResult() < instanceCount) {
+                // 失败票数小于配置数时不修改Proxy当前状态
+                logger.warn("proxy:{} failCount:{} is small than instanceCount:{}", proxy.getAddr(),
+                        failCountResult.getResult(), instanceCount);
+                return;
+            }
+            proxyService.update(mqCluster.getId(), proxy.getAddr(), CheckStatusEnum.FAIL);
+            statList.add("addr:" + proxy.getAddr() + " is not alive");
         });
-        if (statList.size() == 0) {
+        if (statList.isEmpty()) {
             return null;
         }
         ClusterStat clusterStat = new ClusterStat();
