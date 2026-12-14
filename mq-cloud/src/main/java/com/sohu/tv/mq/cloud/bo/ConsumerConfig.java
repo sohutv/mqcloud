@@ -28,6 +28,9 @@ public class ConsumerConfig {
     private Boolean enableRateLimit;
     private Double permitsPerSecond;
 
+    // 是否开启trace
+    private Boolean traceEnabled;
+
     // 暂停具体某个客户端 clientId->unregister
     private Map<String, Boolean> pauseConfig;
 
@@ -83,6 +86,14 @@ public class ConsumerConfig {
         this.permitsPerSecond = permitsPerSecond;
     }
 
+    public Boolean getTraceEnabled() {
+        return traceEnabled;
+    }
+
+    public void setTraceEnabled(Boolean traceEnabled) {
+        this.traceEnabled = traceEnabled;
+    }
+
     public String getRetryMessageSkipKey() {
         return retryMessageSkipKey;
     }
@@ -136,6 +147,7 @@ public class ConsumerConfig {
                 ", pause=" + pause +
                 ", enableRateLimit=" + enableRateLimit +
                 ", permitsPerSecond=" + permitsPerSecond +
+                ", traceEnabled=" + traceEnabled +
                 ", pauseConfig=" + pauseConfig +
                 '}';
     }

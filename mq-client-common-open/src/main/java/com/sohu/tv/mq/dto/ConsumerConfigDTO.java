@@ -18,6 +18,9 @@ public class ConsumerConfigDTO {
     // 消费限速
     private Boolean enableRateLimit;
     private Double permitsPerSecond;
+
+    // 是否开启trace
+    private Boolean traceEnabled;
     
     // 重试消息跳过的key
     private String retryMessageSkipKey;
@@ -57,6 +60,14 @@ public class ConsumerConfigDTO {
         this.permitsPerSecond = permitsPerSecond;
     }
 
+    public Boolean getTraceEnabled() {
+        return traceEnabled;
+    }
+
+    public void setTraceEnabled(Boolean traceEnabled) {
+        this.traceEnabled = traceEnabled;
+    }
+
     public String getRetryMessageSkipKey() {
         return retryMessageSkipKey;
     }
@@ -80,6 +91,7 @@ public class ConsumerConfigDTO {
                 ", pause=" + pause +
                 ", enableRateLimit=" + enableRateLimit +
                 ", permitsPerSecond=" + permitsPerSecond +
+                ", traceEnabled=" + traceEnabled +
                 ", retryMessageSkipKey='" + retryMessageSkipKey + '\'' +
                 ", pauseConfig=" + pauseConfig +
                 '}';

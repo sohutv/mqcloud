@@ -47,6 +47,9 @@ public class MQProxyService {
     @Autowired
     private MQProxyServerChooser mqProxyServerChooser;
 
+    @Autowired
+    private MQCloudConfigHelper mqCloudConfigHelper;
+
     /**
      * 获取集群队列偏移量
      *
@@ -132,6 +135,82 @@ public class MQProxyService {
             logger.error("consumerConfig err, {}", consumerConfigParam, e);
             return Result.getWebErrorResult(e);
         }
+    }
+
+    /**
+     * 消费者开启trace
+     */
+    public Result<?> enableConsumerTrace(UserInfo userInfo, String consumer) {
+        String serverString = mqCloudConfigHelper.getMqProxyServerString();
+        if (serverString == null) {
+            logger.error("mq proxy server is null:{}", consumer);
+            return Result.getErrorResult("no proxy server");
+        }
+        // 设置header
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("MU", cipherHelper.encrypt(userInfo.getUser().getEmail()));
+        ConsumerConfigParam consumerConfigParam = new ConsumerConfigParam();
+        consumerConfigParam.setConsumer(consumer);
+        consumerConfigParam.setTraceEnabled(1);
+        // 设置参数
+        HttpEntity<String> request = new HttpEntity<String>(JSONUtil.toJSONString(consumerConfigParam), headers);
+        String[] servers = serverString.split(",");
+        for (String server : servers) {
+            String uriTemplate = "http://" + server + ":8081/mq/consumer/config";
+            URI url = restTemplate.getUriTemplateHandler().expand(uriTemplate);
+            try {
+                ResponseEntity<Result<?>> response = restTemplate.exchange(url, HttpMethod.POST, request,
+                        new ParameterizedTypeReference<Result<?>>() {
+                        });
+                if (response.getStatusCode() != HttpStatus.OK) {
+                    return Result.getErrorResult("http status code:" + response.getStatusCode());
+                }
+                logger.info("enableProducerTrace ok, producer:{}, response:{}", consumer, response.getBody());
+            } catch (Exception e) {
+                logger.error("consumerConfig err, {}", consumerConfigParam, e);
+                return Result.getWebErrorResult(e);
+            }
+        }
+        return Result.getOKResult();
+    }
+
+    /**
+     * 消费者开启trace
+     */
+    public Result<?> enableProducerTrace(UserInfo userInfo, String producer) {
+        String serverString = mqCloudConfigHelper.getMqProducerProxyServer();
+        if (serverString == null) {
+            logger.error("mq proxy server is null:{}", producer);
+            return Result.getErrorResult("no proxy server");
+        }
+        // 设置header
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("MU", cipherHelper.encrypt(userInfo.getUser().getEmail()));
+        ProducerConfigParam param = new ProducerConfigParam();
+        param.setProducer(producer);
+        param.setTraceEnabled(1);
+        // 设置参数
+        HttpEntity<String> request = new HttpEntity<String>(JSONUtil.toJSONString(param), headers);
+        String[] servers = serverString.split(",");
+        for (String server : servers) {
+            String uriTemplate = "http://" + server + ":8082/mq/producer/config";
+            URI url = restTemplate.getUriTemplateHandler().expand(uriTemplate);
+            try {
+                ResponseEntity<Result<?>> response = restTemplate.exchange(url, HttpMethod.POST, request,
+                        new ParameterizedTypeReference<Result<?>>() {
+                        });
+                if (response.getStatusCode() != HttpStatus.OK) {
+                    return Result.getErrorResult("http status code:" + response.getStatusCode());
+                }
+                logger.info("enableProducerTrace ok, producer:{}, response:{}", producer, response.getBody());
+            } catch (Exception e) {
+                logger.error("consumerConfig err, {}", param, e);
+                return Result.getWebErrorResult(e);
+            }
+        }
+        return Result.getOKResult();
     }
 
     /**
@@ -329,6 +408,27 @@ public class MQProxyService {
         }
     }
 
+    public static class ProducerConfigParam {
+        private String producer;
+        private Integer traceEnabled;
+
+        public String getProducer() {
+            return producer;
+        }
+
+        public void setProducer(String producer) {
+            this.producer = producer;
+        }
+
+        public Integer getTraceEnabled() {
+            return traceEnabled;
+        }
+
+        public void setTraceEnabled(Integer traceEnabled) {
+            this.traceEnabled = traceEnabled;
+        }
+    }
+
     /**
      * 消费配置
      */
@@ -344,6 +444,8 @@ public class MQProxyService {
         private Double limitRate;
         // 重试的消息id
         private String retryMsgId;
+        private Integer traceEnabled;
+        private Integer watchEnabled;
 
         public String getConsumer() {
             return consumer;
@@ -425,6 +527,22 @@ public class MQProxyService {
             this.retryMsgId = retryMsgId;
         }
 
+        public Integer getTraceEnabled() {
+            return traceEnabled;
+        }
+
+        public void setTraceEnabled(Integer traceEnabled) {
+            this.traceEnabled = traceEnabled;
+        }
+
+        public Integer getWatchEnabled() {
+            return watchEnabled;
+        }
+
+        public void setWatchEnabled(Integer watchEnabled) {
+            this.watchEnabled = watchEnabled;
+        }
+
         @Override
         public String toString() {
             return "ConsumerConfigParam{" +
@@ -438,6 +556,7 @@ public class MQProxyService {
                     ", rateLimitEnabled=" + rateLimitEnabled +
                     ", limitRate=" + limitRate +
                     ", retryMsgId='" + retryMsgId + '\'' +
+                    ", watchEnabled=" + watchEnabled +
                     '}';
         }
     }

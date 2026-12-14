@@ -8,7 +8,9 @@ import com.sohu.tv.mq.cloud.mq.DefaultSohuMQAdmin;
 import com.sohu.tv.mq.cloud.mq.MQAdminCallback;
 import com.sohu.tv.mq.cloud.mq.MQAdminTemplate;
 import com.sohu.tv.mq.cloud.util.*;
+import com.sohu.tv.mq.cloud.web.vo.UserInfo;
 import com.sohu.tv.mq.util.CommonUtil;
+import com.sohu.tv.mq.util.MQProtocol;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.TopicConfig;
@@ -28,6 +30,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.util.CollectionUtils;
 
 import java.util.*;
 
@@ -66,6 +69,9 @@ public class TopicService {
 
     @Autowired
     private SqlSessionFactory mqSqlSessionFactory;
+
+    @Autowired
+    private MQProxyService mqProxyService;
 
     /**
      * 获取topic路由数据
@@ -803,17 +809,29 @@ public class TopicService {
      * @param auditTopic
      */
     @Transactional
-    public Result<?> updateTopicTrace(Audit audit, Topic topic, int traceClusterId) {
+    public Result<?> updateTopicTrace(Audit audit, Topic topic, int traceClusterId, UserInfo userInfo) {
         try {
             // 第一步：更新topic记录
             Integer count = topicDao.updateTopicTrace(topic.getId(), topic.getTraceEnabled());
-            if(count == null || count != 1) {
+            if (count == null || count != 1) {
                 return Result.getResult(Status.DB_ERROR);
             }
-            if(topic.traceEnabled()) {
+            List<UserProducer> ups = userProducerService.queryUserProducerByTid(topic.getId()).getResult();
+            if (!CollectionUtils.isEmpty(ups)) {
+                for (UserProducer up : ups) {
+                    if (!MQProtocol.isHttp(up.getProtocol())) {
+                        continue;
+                    }
+                    Result<?> result = mqProxyService.enableProducerTrace(userInfo, up.getProducer());
+                    if (result.isNotOK()) {
+                        throw new RuntimeException("enableProducerTrace err! producer:" + up.getProducer() + "result:" + result);
+                    }
+                }
+            }
+            if (topic.traceEnabled()) {
                 Result<Topic> topicResult = queryTopic(CommonUtil.buildTraceTopic(topic.getName()));
                 // trace topic已经存在，没必要创建
-                if(topicResult.isOK()) {
+                if (topicResult.isOK()) {
                     return Result.getOKResult();
                 }
                 // 第二步：真实更新topic

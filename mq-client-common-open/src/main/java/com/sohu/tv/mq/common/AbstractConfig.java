@@ -84,6 +84,11 @@ public abstract class AbstractConfig {
     // 拉取集群配置时最大重试次数
     private int maxRetryTimesWhenFetchClusterInfo = 5;
 
+    private boolean traceInited;
+
+    // 是否共享MQClientInstance，默认false
+    private boolean shareMQClientInstance;
+
     public AbstractConfig() {
         this(null, null);
     }
@@ -93,12 +98,6 @@ public abstract class AbstractConfig {
         this.group = group;
         // 设置亲和性
         setAffinity();
-        // 设置instance name
-        if (role() == PRODUCER) {
-            setInstanceName("p" + PRODUCER_INSTANCE_INDEX.incrementAndGet());
-        } else {
-            setInstanceName("c" + CONSUMER_INSTANCE_INDEX.incrementAndGet());
-        }
     }
 
     public void setAffinity(){
@@ -186,6 +185,14 @@ public abstract class AbstractConfig {
      */
     protected void initConfig(ClientConfig clientConfig) {
         init();
+        if (instanceName == null && !shareMQClientInstance) {
+            // 设置instance name
+            if (role() == PRODUCER) {
+                setInstanceName("p" + PRODUCER_INSTANCE_INDEX.incrementAndGet());
+            } else {
+                setInstanceName("c" + CONSUMER_INSTANCE_INDEX.incrementAndGet());
+            }
+        }
         // 客户端主动设置为false，不覆盖
         if(clientConfig.isVipChannelEnabled()) {
             // 低版本集群不支持vip通道
@@ -248,8 +255,11 @@ public abstract class AbstractConfig {
     /**
      * 初始化trace;
      */
-    protected void initTrace() {
+    public synchronized void initTrace() {
         if (!isTraceEnabled()) {
+            return;
+        }
+        if (traceInited) {
             return;
         }
         try {
@@ -276,6 +286,8 @@ public abstract class AbstractConfig {
             traceDispatcher.start(null, null);
             // 注册
             registerTraceDispatcher(traceDispatcher);
+            traceInited = true;
+            logger.info("trace init ok, traceTopic:{}", traceTopic);
         } catch (Exception e) {
             logger.error("SohuAsyncTraceDispatcher init err", e);
         }
@@ -319,6 +331,10 @@ public abstract class AbstractConfig {
 
     public boolean isTraceEnabled() {
         return traceEnabled;
+    }
+
+    public void setTraceEnabled(boolean traceEnabled) {
+        this.traceEnabled = traceEnabled;
     }
 
     public String getMqCloudDomain() {
@@ -481,5 +497,13 @@ public abstract class AbstractConfig {
         paramMap.put("role", String.valueOf(role()));
         paramMap.put("v", Version.get());
         return paramMap;
+    }
+
+    public boolean isShareMQClientInstance() {
+        return shareMQClientInstance;
+    }
+
+    public void setShareMQClientInstance(boolean shareMQClientInstance) {
+        this.shareMQClientInstance = shareMQClientInstance;
     }
 }

@@ -3,6 +3,7 @@ package com.sohu.tv.mq.cloud.service;
 import com.sohu.tv.mq.cloud.bo.*;
 import com.sohu.tv.mq.cloud.common.mq.SohuMQAdmin;
 import com.sohu.tv.mq.cloud.dao.ConsumerDao;
+import com.sohu.tv.mq.cloud.dao.ConsumerConfigDao;
 import com.sohu.tv.mq.cloud.dao.UserConsumerDao;
 import com.sohu.tv.mq.cloud.mq.*;
 import com.sohu.tv.mq.cloud.service.MQProxyService.ConsumerConfigParam;
@@ -69,6 +70,9 @@ public class ConsumerService {
     private ConsumerDao consumerDao;
 
     @Autowired
+    private ConsumerConfigDao consumerConfigDao;
+
+    @Autowired
     private MQAdminTemplate mqAdminTemplate;
 
     @Autowired
@@ -104,7 +108,9 @@ public class ConsumerService {
     @Transactional
     public Integer save(Consumer consumer) {
         try {
-            return consumerDao.insert(consumer);
+            Integer count = consumerDao.insert(consumer);
+            consumerConfigDao.updateTrace(consumer.getName(), consumer.getTraceEnabled());
+            return count;
         } catch (DuplicateKeyException e) {
             logger.warn("duplicate key:{}", consumer.getName());
             throw e;
@@ -177,22 +183,6 @@ public class ConsumerService {
         List<Long> tidList = new ArrayList<Long>(1);
         tidList.add(tid);
         return queryByTidList(tidList);
-    }
-
-    /**
-     * 查询全量consumer
-     * 
-     * @param Result<List<Consumer>>
-     */
-    public Result<List<Consumer>> queryAll() {
-        List<Consumer> consumerList = null;
-        try {
-            consumerList = consumerDao.selectAll();
-        } catch (Exception e) {
-            logger.error("queryAll", e);
-            return Result.getDBErrorResult(e);
-        }
-        return Result.getResult(consumerList);
     }
 
     /**
@@ -296,12 +286,19 @@ public class ConsumerService {
      * 
      * @return
      */
+    @Transactional
     public Result<Integer> updateConsumerTrace(long id, int traceEnabled) {
         Integer result = null;
         try {
             result = consumerDao.updateConsumerTrace(id, traceEnabled);
+            Consumer consumer = consumerDao.selectById(id);
+            if (consumer == null) {
+                return Result.getResult(Status.NO_RESULT);
+            }
+            consumerConfigDao.updateTrace(consumer.getName(), traceEnabled);
         } catch (Exception e) {
             logger.error("updateConsumerTrace err, id:{}, traceEnabled:{}", id, traceEnabled, e);
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return Result.getDBErrorResult(e);
         }
         return Result.getResult(result);
@@ -1332,6 +1329,8 @@ public class ConsumerService {
         try {
             // 第一步：创建消费者记录
             Integer count = consumerDao.insert(consumer);
+            // 同步trace配置，兼容启动配置和动态配置两种读取方式
+            consumerConfigDao.updateTrace(consumer.getName(), consumer.getTraceEnabled());
             // 第二步：创建用户消费者关联关系
             if (count != null && count > 0 && consumer.getId() > 0 && userConsumer != null) {
                 userConsumer.setConsumerId(consumer.getId());

@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 import static com.sohu.tv.mq.cloud.bo.DeployableComponent.STATUS_ERROR;
@@ -63,6 +65,7 @@ public class ProxyService {
     /**
      * 查询集群列表
      *
+     * @param cid 集群ID
      * @return Result<List<Proxy>>
      */
     public Result<List<Proxy>> query(int cid) {
@@ -75,13 +78,28 @@ public class ProxyService {
     }
 
     /**
-     * 查询集群列表
+     * 查询可提供给客户端的Proxy列表。
      *
+     * DAO层先排除人工摘流的节点，Service层再过滤监控失败节点；如果监控结果显示所有节点均失败，
+     * 返回原始节点列表作为兜底，至少保留一个节点，避免RocketMQController返回空的Proxy地址列表。
+     *
+     * @param cid 集群ID
      * @return Result<List<Proxy>>
      */
     public Result<List<Proxy>> queryOK(int cid) {
         try {
-            return Result.getResult(proxyDao.selectOKByClusterId(cid));
+            List<Proxy> proxyList = proxyDao.selectOKByClusterId(cid);
+            List<Proxy> availableProxyList = new ArrayList<>();
+            for (Proxy proxy : proxyList) {
+                if (proxy.getCheckStatus() != CheckStatusEnum.FAIL.getStatus()) {
+                    availableProxyList.add(proxy);
+                }
+            }
+            if (!availableProxyList.isEmpty()) {
+                return Result.getResult(availableProxyList);
+            }
+            // 所有Proxy均检测失败时仍返回原始列表，至少保留一个地址，避免客户端完全不可用
+            return Result.getResult(proxyList);
         } catch (Exception e) {
             logger.error("queryOK cid:{} err", cid, e);
             return Result.getDBErrorResult(e);
@@ -109,6 +127,7 @@ public class ProxyService {
      */
     public Result<?> delete(int cid, String addr) {
         try {
+            proxyDao.deleteCheck(cid, addr);
             return Result.getResult(proxyDao.delete(cid, addr));
         } catch (Exception e) {
             logger.error("delete err, cid:{}, addr:{}", cid, addr, e);
@@ -129,6 +148,42 @@ public class ProxyService {
             return Result.getResult(proxyDao.update(cid, addr, checkStatusEnum.getStatus()));
         } catch (Exception e) {
             logger.error("update err, cid:{}, addr:{}", cid, addr, e);
+            return Result.getDBErrorResult(e);
+        }
+    }
+
+    /**
+     * 保存当前MQCloud实例的Proxy检测结果，同一实例的后续检测会覆盖上次结果
+     *
+     * @param cid 集群ID
+     * @param addr Proxy地址
+     * @param instanceId MQCloud实例标识
+     * @param checkStatusEnum 检测状态
+     * @return 保存结果
+     */
+    public Result<?> saveCheck(int cid, String addr, String instanceId, CheckStatusEnum checkStatusEnum) {
+        try {
+            return Result.getResult(proxyDao.saveCheck(cid, addr, instanceId, checkStatusEnum.getStatus()));
+        } catch (Exception e) {
+            logger.error("saveCheck err, cid:{}, addr:{}, instanceId:{}", cid, addr, instanceId, e);
+            return Result.getDBErrorResult(e);
+        }
+    }
+
+    /**
+     * 统计有效期内指定状态的检测实例数
+     *
+     * @param cid 集群ID
+     * @param addr Proxy地址
+     * @param checkStatusEnum 检测状态
+     * @param validTime 检测结果有效期的起始时间
+     * @return 符合条件的MQCloud实例数
+     */
+    public Result<Integer> countCheck(int cid, String addr, CheckStatusEnum checkStatusEnum, Date validTime) {
+        try {
+            return Result.getResult(proxyDao.countCheck(cid, addr, checkStatusEnum.getStatus(), validTime));
+        } catch (Exception e) {
+            logger.error("countCheck err, cid:{}, addr:{}, checkStatus:{}", cid, addr, checkStatusEnum, e);
             return Result.getDBErrorResult(e);
         }
     }
