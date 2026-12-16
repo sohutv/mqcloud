@@ -46,7 +46,7 @@ public abstract class AbstractMessageConsumer<T, C> implements IMessageConsumer<
         this.rocketMQConsumer = rocketMQConsumer;
         this.logger = rocketMQConsumer.getLogger();
         if (rocketMQConsumer.isEnableStats()) {
-            consumeStats = new ConsumeStats(rocketMQConsumer.getGroup());
+            consumeStats = new ConsumeStats(rocketMQConsumer.getGroup(), rocketMQConsumer.getStatsScheduledExecutorService());
             consumeStats.setMqcloudDomain(rocketMQConsumer.getMqCloudDomain());
             MQMetricsExporter.getInstance().add(consumeStats);
         }

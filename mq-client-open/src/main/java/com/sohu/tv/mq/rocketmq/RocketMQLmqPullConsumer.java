@@ -1,6 +1,7 @@
 package com.sohu.tv.mq.rocketmq;
 
 import com.sohu.tv.mq.util.CommonUtil;
+import com.sohu.tv.mq.util.GlobalExecutor;
 import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.message.MessageQueue;
@@ -11,9 +12,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -25,15 +24,20 @@ public class RocketMQLmqPullConsumer extends RocketMQPullConsumer {
 
     private String liteTopic;
 
-    private ScheduledExecutorService liteTopicRouteScheduledExecutorService;
+    private ScheduledExecutorService updateLmqConsumerRouteExecutor;
 
     public RocketMQLmqPullConsumer(String consumerGroup, String parentTopic, String liteTopic) {
         super(CommonUtil.buildLmqConsumer(consumerGroup), parentTopic);
         this.liteTopic = CommonUtil.buildLmqTopic(parentTopic, liteTopic);
+        updateLmqConsumerRouteExecutor = GlobalExecutor.buildUpdateLmqConsumerRouteExecutorService(group);
     }
 
     public String getTopic() {
         return liteTopic;
+    }
+
+    public String getParentTopic() {
+        return topic;
     }
 
     public Set<MessageQueue> fetchSubscribeMessageQueues() {
@@ -87,12 +91,19 @@ public class RocketMQLmqPullConsumer extends RocketMQPullConsumer {
     }
 
     private void initLmqTopicTask() {
-        liteTopicRouteScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-            public Thread newThread(Runnable r) {
-                return new Thread(r, "updateLmqTopicRoute-" + getTopic());
-            }
-        });
-        liteTopicRouteScheduledExecutorService.scheduleWithFixedDelay(this::updateLmqTopicRoute, 10, 10, TimeUnit.SECONDS);
+        updateLmqConsumerRouteExecutor.scheduleWithFixedDelay(
+                this::updateLmqTopicRoute, 10, 10, TimeUnit.SECONDS);
+    }
+
+    public void shutdown() {
+        try {
+            updateLmqConsumerRouteExecutor.shutdown();
+            mqClientInstance.getTopicRouteTable().remove(liteTopic);
+            super.shutdown();
+            logger.info("shutdown:{} success", group);
+        } catch (Exception e) {
+            logger.error("shutdown:{} err", group, e);
+        }
     }
 
     /**
@@ -116,7 +127,7 @@ public class RocketMQLmqPullConsumer extends RocketMQPullConsumer {
             }
             getDefaultMQPullConsumerImpl().subscriptionAutomatically(liteTopic);
             getDefaultMQPullConsumerImpl().updateTopicSubscribeInfo(liteTopic, mqs);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             logger.warn("updateLmqTopicRoute:{} err", liteTopic, e);
         }
     }

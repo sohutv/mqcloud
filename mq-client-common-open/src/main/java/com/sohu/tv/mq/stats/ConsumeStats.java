@@ -1,6 +1,5 @@
 package com.sohu.tv.mq.stats;
 
-import com.sohu.tv.mq.common.ConsumeException;
 import com.sohu.tv.mq.stats.InvokeStats.InvokeStatsResult;
 import com.sohu.tv.mq.stats.dto.ConsumerClientStats;
 import com.sohu.tv.mq.util.JSONUtil;
@@ -40,13 +39,14 @@ public class ConsumeStats {
 
     private String mqcloudDomain;
 
-    public ConsumeStats(String consumer) {
-        this(consumer, new InvokeStats());
+    public ConsumeStats(String consumer, ScheduledExecutorService scheduledExecutorService) {
+        this(consumer, new InvokeStats(), scheduledExecutorService);
     }
 
-    public ConsumeStats(String consumer, InvokeStats invokeStats) {
+    public ConsumeStats(String consumer, InvokeStats invokeStats, ScheduledExecutorService scheduledExecutorService) {
         this.consumer = consumer;
         this.invokeStats = invokeStats;
+        this.sampleExecutorService = scheduledExecutorService;
         initTask();
     }
 
@@ -54,15 +54,17 @@ public class ConsumeStats {
      * 初始化任务
      */
     private void initTask() {
-        // 数据采样线程
-        sampleExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-            	Thread thread = new Thread(r, "ConsumeStats-" + consumer);
-            	thread.setDaemon(true);
-            	return thread;
-            }
-        });
+        if (sampleExecutorService == null) {
+            // 数据采样线程
+            sampleExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread thread = new Thread(r, "ConsumeStats-" + consumer);
+                    thread.setDaemon(true);
+                    return thread;
+                }
+            });
+        }
         long initialDelay = COUNTER.getAndIncrement() * 1000 + 30000;
         sampleExecutorService.scheduleWithFixedDelay(new Runnable() {
             @Override

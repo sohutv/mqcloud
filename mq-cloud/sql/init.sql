@@ -727,6 +727,7 @@ INSERT INTO `common_config`(`key`, `value`, `comment`) VALUES ('rsyncConfig', '{
 INSERT INTO `common_config`(`key`, `value`, `comment`) VALUES ('pauseAudit', 'false', '在集群运维时，设置为true，会暂停审核功能，保障数据安全');
 INSERT INTO `common_config`(`key`, `value`, `comment`) VALUES ('clusterStoreWarnConfig', '[{"max":500,"percent99":400}]', '集群broker存储过慢预警配置，默认为最大响应超过500ms或百分之99响应超过400ms进行预警，可以单独对某个集群进行配置，例如[{"max":500,"percent99":400},{"clusterId":1,"max":1000,"percent99":800}]');
 insert into `common_config`(`key`, `value`, `comment`) values ('mqcloudServers', '["127.0.0.1"]', 'mqcloud的server列表');
+insert into `common_config`(`key`, `value`, `comment`) values ('proxyMonitorInstanceCount', '1', '预期参与Proxy检测的MQCloud实例数，需配置为实际部署数量');
 -- ----------------------------
 -- warn_config init
 -- ----------------------------
@@ -804,6 +805,7 @@ CREATE TABLE `audit_consumer_config` (
 DROP TABLE IF EXISTS `consumer_config`;
 CREATE TABLE `consumer_config` (
   `consumer` varchar(255) NOT NULL COMMENT 'consumer名',
+  `trace_enabled` tinyint(4) DEFAULT NULL COMMENT '0:不开启trace,1:开启trace',
   `retry_message_reset_to` bigint(20) DEFAULT NULL COMMENT '重置至时间戳，小于此时间的都将不再消息',
   `permits_per_second` float DEFAULT NULL COMMENT 'qps',
   `enable_rate_limit` tinyint(4) DEFAULT NULL COMMENT '0:不限速,1:限速',
@@ -1277,6 +1279,17 @@ CREATE TABLE `proxy` (
     UNIQUE KEY `cid` (`cid`, `addr`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COMMENT='proxy表';
 
+DROP TABLE IF EXISTS `proxy_check`;
+CREATE TABLE `proxy_check` (
+    `cid`          int(11) NOT NULL COMMENT '集群ID',
+    `addr`         varchar(255) NOT NULL COMMENT 'Proxy地址',
+    `instance_id`  varchar(128) NOT NULL COMMENT 'MQCloud实例标识',
+    `check_status` tinyint(4) NOT NULL COMMENT '检测结果：1正常，2异常',
+    `check_time`   datetime NOT NULL COMMENT '检测时间',
+    UNIQUE KEY `p_cid_addr_instance` (`cid`, `addr`, `instance_id`),
+    KEY `p_check_time` (`check_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8 COMMENT='Proxy多实例检测结果';
+
 DROP TABLE IF EXISTS `audit_wheel_message_cancel`;
 create table `audit_wheel_message_cancel`
 (
@@ -1309,6 +1322,7 @@ DROP TABLE IF EXISTS `audit_timespan_message_export`;
 CREATE TABLE `audit_timespan_message_export` (
     `aid` int(11) NOT NULL COMMENT '审核id',
     `topic` varchar(64) NOT NULL COMMENT 'topic',
+    `decode_type` int(4) DEFAULT '0' COMMENT '解码类型 0:默认解码, 1:bytes base64',
     `start` bigint(20) DEFAULT NULL COMMENT '消费开始时间戳',
     `end` bigint(20) DEFAULT NULL COMMENT '消费结束时间戳'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COMMENT='时间段消息导出审核表';
@@ -1401,6 +1415,7 @@ CREATE TABLE `audit_http_consumer_config`
     `pull_size`       int(11) DEFAULT NULL COMMENT '拉取消息量',
     `pull_timeout`    int(11) DEFAULT NULL COMMENT '拉取超时时间，单位毫秒',
     `consume_timeout` int(11) DEFAULT NULL COMMENT '消费超时时间，单位毫秒',
+    `watch_enabled`   tinyint(4) DEFAULT NULL COMMENT '0:不启用,1:启用',
     PRIMARY KEY (`aid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8 COMMENT='审核HTTP消费者配置相关表';
 

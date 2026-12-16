@@ -21,6 +21,12 @@
 <div class="row">
 <div class="col-md-12">
 	<div class="card">
+		<#if pagination.OK && pagination.result.totalPages gt 1>
+		<div class="card-header p-0">
+			<select id="consumerSelect" class="selectpicker form-control" title="搜索consumer group" data-live-search-placeholder="输入任意字母" data-live-search="true">
+			</select>
+		</div>
+		</#if>
 		<div class="card-body p-0">
 			<div class="list-group list-striped">
 				<#if response.empty && resultExt.empty>
@@ -452,6 +458,15 @@
 													<button type="button" class="btn btn-xs btn-outline-secondary" title="限制消费速率" onclick="showLimitConsumeConfigModel(${consumerProgressVO.consumer.id}, '${consumerProgressVO.consumer.name}', false, <#if consumerProgressVO.consumerConfig?? && consumerProgressVO.consumerConfig.permitsPerSecond??>${consumerProgressVO.consumerConfig.permitsPerSecond}<#else>${limitConsumeTps}</#if>)" data-toggle="tooltip"><i class="fa-fw fa-solid fa-faucet"></i></button>
 												</#if>
 												<#if consumerProgressVO.consumer.httpProtocol>
+													<#if topic.traceEnabled() && consumerProgressVO.consumer.clustering>
+														<#if (consumerProgressVO.ownerList?? && consumerProgressVO.ownerList?seq_contains(userInfo.user)) || userInfo.user.type == 1>
+															<#if consumerProgressVO.consumer.traceEnabled()>
+																<button type="button" class="btn btn-xs btn-outline-secondary" data-toggle="tooltip" title="关闭trace?" onclick="updateConsumerTraceShow(${consumerProgressVO.consumer.id}, '${consumerProgressVO.consumer.name}', 1)"><i class="fas fa-fw fa-eye"></i></button>
+															<#else>
+																<button type="button" class="btn btn-xs btn-outline-secondary" data-toggle="tooltip" title="开启trace?" onclick="updateConsumerTraceShow(${consumerProgressVO.consumer.id}, '${consumerProgressVO.consumer.name}', 0)"><i class="fas fa-fw fa-eye-slash"></i></button>
+															</#if>
+														</#if>
+													</#if>
 													<button type="button" class="btn btn-xs btn-outline-secondary" title="修改HTTP消费配置" onclick="showHttpConfigModel(${consumerProgressVO.consumer.id}, '${consumerProgressVO.consumer.name}')" data-toggle="tooltip"><i class="fa-solid fa-gear"></i></button>
 												</#if>
 											<#else>
@@ -507,7 +522,11 @@
 													<th>消费到</th>
 													<th>最后拉取时间</th>
 													<th data-toggle="tooltip" title="单位: 秒.毫秒">锁定时间</th>
-													<th>客户端ip</th>
+													<#if consumerProgressVO.consumer.clustering && consumerProgressVO.clientIpCount != 0>
+														<th>客户端ip:${consumerProgressVO.clientIpCount}</th>
+													<#else>
+														<th>客户端ip</th>
+													</#if>
 													</#if>
 												</tr>
 											</thead>
@@ -1206,6 +1225,19 @@
 					</div>
 					<div class="form-body">
 						<div class="input-group mb-3">
+							<label class="col-md-3"> 消息体: </label>
+							<div class="col-md-7 checkbox">
+								<label data-toggle="tooltip" title="消息解码为String，兼容Protostuff,String,JSON等格式">
+									<input type="radio" name="decodeType" value="0" checked>解码
+								</label>
+								<label data-toggle="tooltip" title="不对消息解码，原始消息体将以base64编码的形式导出">
+									<input type="radio" name="decodeType" value="1">不解码
+								</label>
+							</div>
+						</div>
+					</div>
+					<div class="form-body">
+						<div class="input-group mb-3">
 							<label class="col-form-label col-md-3"> 开始时间: </label>
 							<div class="col-md-9">
 								<input type="text" readonly="readonly" id="timespanExportStartShow" class="form-control" />
@@ -1462,6 +1494,17 @@
 									<span class="input-group-text">秒</span>
 								</div>
 							</div>
+						</div>
+					</div>
+					<div class="form-group row">
+						<label class="col-md-4"> 是否启用watch: </label>
+						<div class="col-md-8 checkbox">
+							<label data-toggle="tooltip" title="在没有消息时进行watch, 消息到来时及时通知, 默认开启">
+								<input type="radio" id="enableWatchRadio" name="watchEnabled" value="true">是
+							</label>
+							<label>
+								<input type="radio" id="disableWatchRadio" name="watchEnabled" value="false">否
+							</label>
 						</div>
 					</div>
 				</form>
@@ -1868,6 +1911,14 @@ $(function(){
 			}
 		</#if>
 	</#if>
+
+	if ($("#consumerSelect")) {
+		initConsumerSelect();
+		$("#consumerSelect").selectpicker().on('changed.bs.select', function(){
+			var consumer = $('#consumerSelect option:selected').val();
+			window.location.href="${request.contextPath}/user/topic/${topic.id}/detail?tab=consume&consumer=" +consumer;
+		});
+	}
 });
 
 function timeChange(id){
@@ -2367,7 +2418,11 @@ function updateConsumerTrace(){
 			},
 	        function(data){
 	            if(data.status == 200){
-	            	toastr.success("修改成功！请重启应用！");  	            	
+	            	if ($("#traceSapn").val() == 1) {
+	            		toastr.success("开启trace成功，无需重启应用！");
+	            	} else {
+	            		toastr.success("关闭trace成功，请重启应用后生效！");
+	            	}
 	            	reload(2000);            	
 			    }else{
 			    	toastr.error("操作失败！"+data.message);  
@@ -2594,6 +2649,8 @@ function showHttpConfigModel(consumerId, consumer) {
 			$("#pullSizeInput").val(data.result.maxPullSize);
 			$("#pullTimeoutInput").val(data.result.consumerPullTimeoutInSeconds);
 			$("#consumeTimeoutInput").val(data.result.consumeTimeoutInSeconds);
+			$("#enableWatchRadio").prop("checked", data.result.watchEnabled === true);
+			$("#disableWatchRadio").prop("checked", data.result.watchEnabled !== true);
 			$("#httpConfigModel").modal('show');
 		} else {
 			toastr.error("数据获取失败！" + data.message);
@@ -2694,5 +2751,25 @@ function skipPopAck(consumer, requestId, clientId) {
 			toastr.error("操作失败！" + data.message);
 		}
 	});
+}
+
+function initConsumerSelect() {
+	$.get('${request.contextPath}/consumer/list',
+			{
+				tid: ${topic.id}
+			},
+			function (data) {
+				if (data.status == 200) {
+					var content = "";
+					for (var i in data.result) {
+						var consumer = data.result[i];
+						content += "<option value='" + consumer.name + "'>" + consumer.name + "</option>";
+					}
+					$("#consumerSelect").html(content);
+					$("#consumerSelect").selectpicker('refresh');
+				} else {
+					toastr.error("数据获取失败！" + data.message);
+				}
+			}, 'json');
 }
 </script>

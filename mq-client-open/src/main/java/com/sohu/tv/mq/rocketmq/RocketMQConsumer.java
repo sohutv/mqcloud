@@ -19,6 +19,7 @@ import com.sohu.tv.mq.rocketmq.netty.SohuClientRemotingProcessor;
 import com.sohu.tv.mq.rocketmq.redis.IRedis;
 import com.sohu.tv.mq.route.AllocateMessageQueueByAffinity;
 import com.sohu.tv.mq.util.Constant;
+import com.sohu.tv.mq.util.GlobalExecutor;
 import com.sohu.tv.mq.util.JSONUtil;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.*;
@@ -28,6 +29,7 @@ import org.apache.rocketmq.client.impl.consumer.PullMessageService;
 import org.apache.rocketmq.client.impl.factory.MQClientInstance;
 import org.apache.rocketmq.client.trace.AsyncTraceDispatcher;
 import org.apache.rocketmq.client.trace.hook.ConsumeMessageTraceHookImpl;
+import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.ServiceState;
 import org.apache.rocketmq.common.ServiceThread;
 import org.apache.rocketmq.common.consumer.ConsumeFromWhere;
@@ -135,6 +137,8 @@ public class RocketMQConsumer extends AbstractConfig {
 
     // 启动时重置队列的offset到某个值
     private Map<MessageQueue, Long> resetQueueOffsetMap;
+
+    private ScheduledExecutorService statsScheduledExecutorService;
 
     public RocketMQConsumer() {
     }
@@ -286,15 +290,17 @@ public class RocketMQConsumer extends AbstractConfig {
     /**
      * 从mqcloud更新动态配置
      */
-    private void initScheduleTask() {
+    public void initScheduleTask() {
         // 启动前先初始化一次，拉取到最新的配置
         initConsumerConfig(false);
-        clientConfigScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                return new Thread(r, "updateConsumerConfigThread-" + getGroup());
-            }
-        });
+        if (clientConfigScheduledExecutorService == null) {
+            clientConfigScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    return new Thread(r, "updateConsumerConfigThread-" + getGroup());
+                }
+            });
+        }
         clientConfigScheduledExecutorService.scheduleWithFixedDelay(this::initConsumerConfig, 5, 60, TimeUnit.SECONDS);
     }
 
@@ -323,6 +329,11 @@ public class RocketMQConsumer extends AbstractConfig {
             ConsumerConfigDTO consumerConfigDTO = dtoResult.getResult();
             if (consumerConfigDTO == null) {
                 return;
+            }
+            // trace只支持动态开启，初始化失败时下次刷新重试，关闭需要重启应用生效
+            if (Boolean.TRUE.equals(consumerConfigDTO.getTraceEnabled())) {
+                super.setTraceEnabled(true);
+                initTrace();
             }
             // 1.更新重试跳过时间戳
             if (consumerConfigDTO.getRetryMessageResetTo() != null &&
@@ -381,7 +392,9 @@ public class RocketMQConsumer extends AbstractConfig {
         // 4.如下为正常关闭流程
         consumer.shutdown();
         rateLimiter.shutdown();
-        clientConfigScheduledExecutorService.shutdown();
+        if (clientConfigScheduledExecutorService != null) {
+            clientConfigScheduledExecutorService.shutdown();
+        }
         super.shutdown();
     }
 
@@ -1112,5 +1125,42 @@ public class RocketMQConsumer extends AbstractConfig {
         params.put("consumeWay", CLUSTERING == consumer.getMessageModel() ?
                 String.valueOf(Constant.CLUSTERING) : String.valueOf(Constant.BROADCAST));
         return params;
+    }
+
+    public ScheduledExecutorService getStatsScheduledExecutorService() {
+        return statsScheduledExecutorService;
+    }
+
+    public void useGlobalExecutorService() {
+        useGlobalConsumerConfigExecutorService();
+        useGlobalMsgReConsumeExecutorService();
+        if (!MixAll.isLmq(group)) {
+            useGlobalCleanExpireMsgExecutorService();
+        }
+        useGlobalConsumeExecutorService();
+        if (enableStats) {
+            useGlobalStatsScheduledExecutorService();
+        }
+    }
+
+    public void useGlobalStatsScheduledExecutorService() {
+        statsScheduledExecutorService = GlobalExecutor.buildScheduledExecutor("ConsumeStats", group);
+    }
+
+    public void useGlobalConsumerConfigExecutorService() {
+        clientConfigScheduledExecutorService = GlobalExecutor.buildUpdateConsumerConfigExecutorService(group);
+    }
+
+    public void useGlobalMsgReConsumeExecutorService() {
+        consumer.setMsgReConsumeExecutorService(GlobalExecutor.buildMsgReConsumeExecutorService(group));
+    }
+
+    public void useGlobalCleanExpireMsgExecutorService() {
+        consumer.setCleanExpireMsgExecutorService(GlobalExecutor.buildCleanExpireMsgExecutorService(group));
+    }
+
+    public void useGlobalConsumeExecutorService() {
+        consumer.setConsumeExecutor(
+                (ThreadPoolExecutor) GlobalExecutor.buildExecutor("GlobalConsumeMessage"));
     }
 }

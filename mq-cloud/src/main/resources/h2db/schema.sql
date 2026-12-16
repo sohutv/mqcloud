@@ -671,6 +671,7 @@ CREATE TABLE IF NOT EXISTS `audit_consumer_config` (
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `consumer_config` (
   `consumer` varchar(255) NOT NULL COMMENT 'consumer名',
+  `trace_enabled` tinyint(4) DEFAULT NULL COMMENT '0:不开启trace,1:开启trace',
   `retry_message_reset_to` bigint(20) DEFAULT NULL COMMENT '重置至时间戳，小于此时间的都将不再消息',
   `permits_per_second` float DEFAULT NULL COMMENT 'qps',
   `enable_rate_limit` tinyint(4) DEFAULT NULL COMMENT '0:不限速,1:限速',
@@ -822,6 +823,16 @@ CREATE TABLE IF NOT EXISTS `proxy` (
     UNIQUE KEY `p_cid` (`cid`, `addr`)
 );
 
+CREATE TABLE IF NOT EXISTS `proxy_check` (
+    `cid`          int(11) NOT NULL COMMENT '集群ID',
+    `addr`         varchar(255) NOT NULL COMMENT 'Proxy地址',
+    `instance_id`  varchar(128) NOT NULL COMMENT 'MQCloud实例标识',
+    `check_status` tinyint(4) NOT NULL COMMENT '检测结果：1正常，2异常',
+    `check_time`   datetime NOT NULL COMMENT '检测时间',
+    UNIQUE KEY `pc_cid_addr_instance` (`cid`, `addr`, `instance_id`),
+    KEY `pc_check_time` (`check_time`)
+);
+
 create table IF NOT EXISTS `audit_wheel_message_cancel`
 (
     `id`          int(11)       not null AUTO_INCREMENT,
@@ -847,6 +858,7 @@ create table IF NOT EXISTS `cancel_uniqid`
 CREATE TABLE IF NOT EXISTS `audit_timespan_message_export` (
     `aid` int(11) NOT NULL COMMENT '审核id',
     `topic` varchar(64) NOT NULL COMMENT 'topic',
+    `decode_type` int(4) DEFAULT '0' COMMENT '解码类型 0:默认解码, 1:bytes base64',
     `start` bigint(20) DEFAULT NULL COMMENT '消费开始时间戳',
     `end` bigint(20) DEFAULT NULL COMMENT '消费结束时间戳'
 );
@@ -927,6 +939,7 @@ CREATE TABLE IF NOT EXISTS `audit_http_consumer_config`
     `pull_size`       int(11) DEFAULT NULL COMMENT '拉取消息量',
     `pull_timeout`    int(11) DEFAULT NULL COMMENT '拉取超时时间，单位毫秒',
     `consume_timeout` int(11) DEFAULT NULL COMMENT '消费超时时间，单位毫秒',
+    `watch_enabled`   tinyint(4) DEFAULT NULL COMMENT '0:不启用,1:启用',
     PRIMARY KEY (`aid`)
 );
 

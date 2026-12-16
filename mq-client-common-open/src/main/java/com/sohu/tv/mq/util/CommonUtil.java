@@ -238,4 +238,25 @@ public class CommonUtil {
         }
         return lmqOffsetInfo.toString();
     }
+
+    public static String getLmqTopicInfo(MessageExt msg) {
+        String liteTopic = msg.getProperty(MessageConst.PROPERTY_INNER_MULTI_DISPATCH);
+        if (liteTopic == null) {
+            return null;
+        }
+        String[] liteTopics = liteTopic.split(MixAll.LMQ_DISPATCH_SEPARATOR);
+        if (liteTopics.length == 1) {
+            return CommonUtil.stripLmqParentPrefix(liteTopics[0]);
+        }
+        StringBuilder lmqOffsetInfo = new StringBuilder();
+        for (int i = 0; i < liteTopics.length; i++) {
+            if (i > 0) {
+                lmqOffsetInfo.append(MixAll.LMQ_DISPATCH_SEPARATOR);
+            }
+            // strip MixAll.LMQ_PREFIX
+            String topic = CommonUtil.stripLmqParentPrefix(liteTopics[i]);
+            lmqOffsetInfo.append(topic);
+        }
+        return lmqOffsetInfo.toString();
+    }
 }
